@@ -1,0 +1,15 @@
+{
+  "name": "REMI Financial Terminal",
+  "short_name": "REMI",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#060608",
+  "theme_color": "#0b0b10",
+  "icons": [
+    {
+      "src": "/static/Money.jpeg",
+      "sizes": "512x512",
+      "type": "image/jpeg"
+    }
+  ]
+}
