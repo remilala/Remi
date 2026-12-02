@@ -1,7 +1,6 @@
 fastapi
 uvicorn
 discord.py
-audioop-lts
 google-genai
 openai
 feedparser
