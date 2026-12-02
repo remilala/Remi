@@ -1,0 +1,10 @@
+fastapi
+uvicorn
+discord.py
+audioop-lts
+google-genai
+openai
+feedparser
+requests
+pytz
+python-dotenv
