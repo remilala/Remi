@@ -10,7 +10,8 @@ import pytz
 WIB = pytz.timezone("Asia/Jakarta")
 import os
 DB_PATH = os.getenv("DB_PATH", "remi_memory.db")
-
+if os.path.dirname(DB_PATH):
+    os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
 
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
