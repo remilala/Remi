@@ -9,7 +9,7 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-from radar import init_db, fetch_fresh_articles, save_important_news
+from radar import init_db, fetch_fresh_articles, save_important_news, mark_links_seen
 from brain import analyze_news_batch
 from market import get_market_overview
 from web.server import app
@@ -102,13 +102,11 @@ async def publish_market_close(region: str):
             ikon = "🟢" if is_up else "🔴"
             await channel.send(f"{ikon} **{title}**\n• {poin[0]}\n• {poin[1]}")
 
-# 1. Jadwal Rekap Penutupan IHSG (16:15 WIB, Senin-Jumat)
 @tasks.loop(time=time(hour=16, minute=15, tzinfo=WIB))
 async def idx_close_loop():
     if datetime.now(WIB).weekday() < 5:
         await publish_market_close("ID")
 
-# 2. Jadwal Rekap Penutupan Wall Street US (16:05 Waktu New York, Senin-Jumat)
 @tasks.loop(time=time(hour=16, minute=5, tzinfo=NYC))
 async def us_close_loop():
     if datetime.now(NYC).weekday() < 5:
@@ -138,19 +136,21 @@ async def background_news_radar():
         try:
             if first_run:
                 print("[REMI RADAR] Menyapu berita terbaru 2 jam terakhir...")
-                articles = await asyncio.to_thread(fetch_fresh_articles, 120, True, 16)
+                articles = await asyncio.to_thread(fetch_fresh_articles, 120, True, 20)
                 first_run = False
             else:
-                articles = await asyncio.to_thread(fetch_fresh_articles, 20, False, 16)
+                articles = await asyncio.to_thread(fetch_fresh_articles, 30, False, 20)
 
             if articles:
                 print(f"[REMI RADAR] Mengevaluasi {len(articles)} kandidat berita...")
                 results = await asyncio.to_thread(analyze_news_batch, articles)
+                await asyncio.to_thread(mark_links_seen, articles)
+
                 channel = bot.get_channel(CHANNEL_ID) if (DISCORD_TOKEN and CHANNEL_ID) else None
 
                 saved_count = 0
                 for res in reversed(results):
-                    if res.get("penting") and saved_count < 6:
+                    if res.get("penting") and saved_count < 15:
                         idx = res.get("index", 0)
                         if idx < len(articles):
                             art = articles[idx]
