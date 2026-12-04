@@ -169,8 +169,28 @@ button.btn-white:hover { background: #ff4d94; color: #ffffff; }
 }
 .chip-btn:hover { border-color: #ff4d94; color: #ff4d94; background: rgba(255, 77, 148, 0.08); }
 
-.chat-msg { padding: 12px; margin-bottom: 12px; font-size: 12.5px; line-height: 1.6; border-radius: 6px; }
-.msg-remi { background: #111118; border-left: 3px solid #ff4d94; color: #e6e6ee; }
-.msg-user { background: #181822; border-right: 3px solid #ffffff; color: #ffffff; margin-left: 24px; }
+.chat-msg {
+  display: block;
+  padding: 12px 14px;
+  margin-bottom: 12px;
+  font-size: 12.5px;
+  line-height: 1.6;
+  border-radius: 6px;
+  word-wrap: break-word;
+}
+.msg-remi {
+  background: #111118;
+  border: 1px solid #22222c;
+  border-left: 3px solid #ff4d94;
+  color: #e6e6ee;
+}
+.msg-user {
+  background: #181822;
+  border: 1px solid #2a2a36;
+  border-right: 3px solid #ffffff;
+  color: #ffffff;
+  margin-left: 22px;
+}
+.chat-body { margin-top: 4px; }
 .chat-body strong { color: #ffffff; font-weight: 700; }
 .chat-body em { color: #ff85b8; font-style: italic; }
