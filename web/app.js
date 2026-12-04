@@ -172,7 +172,7 @@ function getSortedFilteredNews() {
     return matchReg && matchSent && matchSec && matchQuery;
   });
 
-  filtered.sort((a, b) => parseWibMinutes(b.published_wib) - parseWibMinutes(a.published_wib));
+  filtered.sort((a, b) => (b.id || 0) - (a.id || 0));
   return filtered;
 }
 
