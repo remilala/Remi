@@ -5,5 +5,5 @@ google-genai
 openai
 feedparser
 requests
-pytz
 python-dotenv
+tzdata

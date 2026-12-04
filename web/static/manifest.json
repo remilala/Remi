@@ -6,10 +6,6 @@
   "background_color": "#060608",
   "theme_color": "#0b0b10",
   "icons": [
-    {
-      "src": "/static/Money.jpeg",
-      "sizes": "512x512",
-      "type": "image/jpeg"
-    }
+    { "src": "/static/Money.jpeg", "sizes": "512x512", "type": "image/jpeg" }
   ]
 }

@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b0b10" />
+  <title>REMI</title>
+  <link rel="icon" type="image/jpeg" href="/static/Money.jpeg" />
+  <link rel="apple-touch-icon" href="/static/Money.jpeg" />
+  <link rel="manifest" href="/static/manifest.json" crossorigin="use-credentials" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700;800&display=swap" />
+  <link rel="stylesheet" href="/static/style.css?v=4" />
+</head>
+<body>
+
+  <header>
+    <div class="header-left">
+      <div class="brand mono">
+        <div class="dot-brand"></div>
+        <span class="glitch" data-text="REMI">REMI</span>
+      </div>
+      <div class="mono clock-box">
+        <div class="clock">
+          <span class="muted">JKT</span>
+          <strong id="clock-wib">--:--:--</strong>
+          <span id="dot-idx" class="mkt-dot"></span>
+          <span id="status-idx">--</span>
+          <span id="cd-idx" class="countdown-txt"></span>
+        </div>
+        <div class="clock">
+          <span class="muted">NYC</span>
+          <strong id="clock-nyc" class="pink">--:--:--</strong>
+          <span id="dot-us" class="mkt-dot"></span>
+          <span id="status-us">--</span>
+          <span id="cd-us" class="countdown-txt"></span>
+        </div>
+      </div>
+    </div>
+    <div class="sync mono"><span id="sync-dot" class="mkt-dot"></span><span id="last-sync">Menyambung...</span></div>
+  </header>
+
+  <div id="ticker" class="ticker mono" aria-label="Ringkasan pasar"></div>
+
+  <nav class="mobile-tabs mono">
+    <button class="m-tab" data-tab="sec-watch">WATCHLIST</button>
+    <button class="m-tab active" data-tab="sec-news">NEWS</button>
+    <button class="m-tab" data-tab="sec-chat">CONSOLE</button>
+  </nav>
+
+  <main>
+    <section id="sec-watch" class="panel-sec side">
+      <div class="sec-head mono"><span>WATCHLIST</span><span class="pink">IDX / .US</span></div>
+      <form id="watch-form" class="input-row">
+        <input id="watch-input" type="text" placeholder="BBCA / NVDA.US" class="mono upper" maxlength="12" autocomplete="off" aria-label="Kode saham" />
+        <button class="btn-pink mono" aria-label="Tambah ke watchlist">+</button>
+      </form>
+      <div id="watch-error" class="form-error mono" role="alert"></div>
+      <div id="watchlist-container" class="scroll-area flush mono">
+        <div class="empty">Memuat watchlist...</div>
+      </div>
+    </section>
+
+    <section id="sec-news" class="panel-sec mobile-active">
+      <div class="sec-head mono">
+        <span>NEWS <span id="news-count" class="muted"></span></span>
+        <div class="filter-group" data-filter="region">
+          <button class="f-btn active" data-value="ALL">SEMUA</button>
+          <button class="f-btn" data-value="ID">ID</button>
+          <button class="f-btn" data-value="GLOBAL">GLOBAL</button>
+        </div>
+      </div>
+      <div class="news-toolbar mono">
+        <div class="sent-meter" aria-hidden="true"><i id="m-bull"></i><i id="m-neut"></i><i id="m-bear"></i></div>
+        <div class="toolbar-row">
+          <div class="filter-group" data-filter="sentiment">
+            <button class="f-btn active" data-value="ALL">ALL</button>
+            <button class="f-btn" data-value="BULLISH">BULLISH <b id="n-bull"></b></button>
+            <button class="f-btn" data-value="NETRAL">NETRAL <b id="n-neut"></b></button>
+            <button class="f-btn" data-value="BEARISH">BEARISH <b id="n-bear"></b></button>
+          </div>
+        </div>
+        <div class="search-row">
+          <input id="news-search" type="search" placeholder="Cari berita / emiten..." aria-label="Cari berita" />
+          <select id="sector-filter" aria-label="Filter sektor"><option value="ALL">Semua Sektor</option></select>
+        </div>
+      </div>
+      <div id="news-container" class="scroll-area">
+        <div class="empty mono">Menunggu radar menangkap berita keuangan baru...</div>
+      </div>
+    </section>
+
+    <section id="sec-chat" class="panel-sec side last">
+      <div class="sec-head mono"><span class="pink">REMI // ANALYST CONSOLE</span><span id="active-model-badge" class="muted">READY</span></div>
+      <div id="chat-box" class="scroll-area" aria-live="polite">
+        <div class="chat-msg msg-remi">
+          <div class="msg-label mono pink">REMI SYSTEM</div>
+          <div class="chat-body">Halo! Klik saham di <strong>Watchlist</strong> untuk bedah cepat, klik <strong>⚡ ANALISA</strong> di berita, atau pilih pertanyaan:</div>
+          <div class="chips-wrap">
+            <button class="chip-btn" data-ask="Ringkas sentimen berita pasar hari ini dalam 3 poin">Ringkas berita hari ini</button>
+            <button class="chip-btn" data-ask="Bagaimana kondisi IHSG, Rupiah, dan pasar US saat ini?">Kondisi IHSG &amp; US?</button>
+            <button class="chip-btn" data-ask="Sektor apa yang paling banyak disorot berita hari ini?">Sektor paling disorot?</button>
+          </div>
+        </div>
+      </div>
+      <form id="chat-form" class="input-row chat-input-row">
+        <input id="chat-input" type="text" placeholder="Tanya Remi soal berita / saham..." maxlength="1000" autocomplete="off" aria-label="Pesan" />
+        <button id="chat-send" class="btn-white mono">KIRIM</button>
+      </form>
+      <div class="disclaimer mono">Analisa AI bisa keliru. Bukan ajakan beli/jual.</div>
+    </section>
+  </main>
+
+  <script src="/static/app.js?v=4"></script>
+</body>
+</html>

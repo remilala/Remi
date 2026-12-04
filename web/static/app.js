@@ -1,0 +1,369 @@
+const $ = (id) => document.getElementById(id);
+const REFRESH_MS = 15000;
+
+let allNews = [];
+let watchSymbols = [];
+let newestId = null;     // id berita terbaru yang sudah pernah tampil
+let lastNewsHtml = '';
+let sectorKey = '';
+let loading = false;
+const filters = { region: 'ALL', sentiment: 'ALL' };
+
+/* ---------- Util ---------- */
+// Semua teks dari RSS / AI / user WAJIB lewat sini (cegah XSS)
+function esc(value) {
+  return String(value ?? '').replace(/[&<>"']/g, c =>
+    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+const safeUrl = (url) => /^https?:\/\//i.test(url || '') ? esc(url) : '';
+
+function formatMarkdown(text) {
+  return esc(text)
+    .replace(/^#{1,4}\s*(.+)$/gm, '<strong>$1</strong>')
+    .replace(/^\s*[*-]\s+/gm, '• ')
+    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+    .replace(/\*(?!\s)([^*\n]+?)\*/g, '<em>$1</em>')
+    .replace(/\n/g, '<br>');
+}
+
+const num = (v, digits = 2) => v.toLocaleString('id-ID', { minimumFractionDigits: 0, maximumFractionDigits: digits });
+const money = (v, currency) => currency === 'USD'
+  ? '$' + v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  : 'Rp ' + num(v, 0);
+const signed = (v) => (v > 0 ? '+' : '') + num(v) + '%';
+
+async function api(url, body) {
+  const options = body
+    ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
+    : undefined;
+  const res = await fetch(url, options);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'Server error (' + res.status + ')');
+  return data;
+}
+
+function sparkline(points, isUp, w = 60, h = 22, area = false) {
+  if (!points || points.length < 2) return '<svg width="' + w + '" height="' + h + '"></svg>';
+  const min = Math.min(...points), max = Math.max(...points), span = (max - min) || 1;
+  const coords = points.map((v, i) =>
+    ((i / (points.length - 1)) * w).toFixed(1) + ',' + (h - 2 - ((v - min) / span) * (h - 4)).toFixed(1)).join(' ');
+  const color = isUp ? '#10b981' : '#ef4444';
+  const fill = area ? '<polygon fill="' + color + '" opacity="0.12" points="0,' + h + ' ' + coords + ' ' + w + ',' + h + '"/>' : '';
+  return '<svg width="' + w + '" height="' + h + '" viewBox="0 0 ' + w + ' ' + h + '" preserveAspectRatio="none" aria-hidden="true">' +
+    fill + '<polyline fill="none" stroke="' + color + '" stroke-width="1.6" vector-effect="non-scaling-stroke" points="' + coords + '"/></svg>';
+}
+
+/* ---------- Jam bursa (hari libur nasional tidak diperhitungkan) ---------- */
+function zoneNow(timeZone) {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
+    timeZone, weekday: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23'
+  }).formatToParts(new Date()).map(p => [p.type, p.value]));
+  return {
+    day: parts.weekday,
+    mins: Number(parts.hour) * 60 + Number(parts.minute),
+    text: parts.hour + ':' + parts.minute + ':' + parts.second
+  };
+}
+
+const duration = (m) => Math.floor(m / 60) + 'j ' + (m % 60) + 'm';
+
+function marketState(now, sessions) {
+  if (now.day === 'Sat' || now.day === 'Sun') return { cls: 'closed', label: 'TUTUP', note: 'akhir pekan' };
+  for (let i = 0; i < sessions.length; i++) {
+    const [open, close] = sessions[i];
+    if (now.mins < open) {
+      return i === 0
+        ? { cls: 'closed', label: 'TUTUP', note: 'buka ' + duration(open - now.mins) }
+        : { cls: 'break', label: 'ISTIRAHAT', note: 'lanjut ' + duration(open - now.mins) };
+    }
+    if (now.mins < close) return { cls: 'open', label: 'BUKA', note: 'sisa ' + duration(close - now.mins) };
+  }
+  return { cls: 'closed', label: 'TUTUP', note: '' };
+}
+
+function idxSessions(day) {
+  // Jumat: istirahat siang lebih panjang
+  return day === 'Fri' ? [[540, 690], [840, 950]] : [[540, 720], [810, 950]];
+}
+
+function paintClock(key, clockId, now, state) {
+  $(clockId).textContent = now.text;
+  $('dot-' + key).className = 'mkt-dot dot-' + state.cls;
+  $('status-' + key).textContent = state.label;
+  $('cd-' + key).textContent = state.note;
+}
+
+function updateClocks() {
+  const jkt = zoneNow('Asia/Jakarta'), nyc = zoneNow('America/New_York');
+  paintClock('idx', 'clock-wib', jkt, marketState(jkt, idxSessions(jkt.day)));
+  paintClock('us', 'clock-nyc', nyc, marketState(nyc, [[570, 960]]));
+}
+
+/* ---------- Ticker & watchlist ---------- */
+function renderTicker(market) {
+  const items = [['ihsg', 'IHSG', ''], ['usdidr', 'USD/IDR', 'Rp '], ['sp500', 'S&P 500', ''],
+                 ['nasdaq', 'NASDAQ', ''], ['gold', 'EMAS', '$']];
+  $('ticker').innerHTML = items.map(([key, label, prefix]) => {
+    const d = market[key];
+    const value = d
+      ? prefix + num(d.price, key === 'usdidr' ? 0 : 2) +
+        '<span class="tick-pct ' + (d.pct >= 0 ? 'up-txt' : 'down-txt') + '">' + signed(d.pct) + '</span>'
+      : '—';
+    return '<div class="tick"><span class="tick-lbl">' + esc(label) + '</span><span class="tick-val">' + value + '</span></div>';
+  }).join('');
+}
+
+function renderWatchlist(list) {
+  watchSymbols = list.map(q => q.symbol.replace('.US', ''));
+  if (!list.length) {
+    $('watchlist-container').innerHTML = '<div class="empty">Watchlist kosong.<br>Tambahkan kode saham di atas.</div>';
+    return;
+  }
+  $('watchlist-container').innerHTML = list.map(q => {
+    const hasData = q.price !== null;
+    const up = q.pct >= 0;
+    const sym = esc(q.symbol);
+    return '<div class="wl-item">' +
+      '<button class="wl-open" data-stock="' + sym + '" title="Bedah saham ' + sym + '">' +
+        '<span><span class="wl-sym">' + sym + '</span><span class="wl-price">' + (hasData ? money(q.price, q.currency) : 'data n/a') + '</span></span>' +
+        sparkline(q.sparkline, up) +
+        (hasData ? '<span class="tag ' + (up ? 'tag-up' : 'tag-down') + '">' + signed(q.pct) + '</span>' : '<span></span>') +
+      '</button>' +
+      '<button class="btn-del" data-remove="' + sym + '" aria-label="Hapus ' + sym + '">×</button>' +
+    '</div>';
+  }).join('');
+}
+
+/* ---------- Berita ---------- */
+const sentimentOf = (n) => {
+  const s = (n.sentiment || '').toUpperCase();
+  return s === 'BULLISH' || s === 'BEARISH' ? s : 'NETRAL';
+};
+
+function relativeTime(n) {
+  const then = Date.parse(n.published_at || '');
+  if (!then) return '';
+  const mins = Math.max(0, Math.floor((Date.now() - then) / 60000));
+  if (mins < 1) return 'baru saja';
+  if (mins < 60) return mins + ' mnt lalu';
+  if (mins < 1440) return Math.floor(mins / 60) + ' jam lalu';
+  return Math.floor(mins / 1440) + ' hari lalu';
+}
+
+function updateSummary() {
+  const count = { BULLISH: 0, NETRAL: 0, BEARISH: 0 };
+  allNews.forEach(n => count[sentimentOf(n)]++);
+  const total = allNews.length || 1;
+  [['bull', 'BULLISH'], ['neut', 'NETRAL'], ['bear', 'BEARISH']].forEach(([id, key]) => {
+    $('m-' + id).style.width = (count[key] / total * 100) + '%';
+    $('n-' + id).textContent = count[key];
+  });
+
+  // Dropdown hanya dibangun ulang jika daftar sektor berubah (agar tidak menutup sendiri)
+  const sectors = [...new Set(allNews.map(n => n.sector).filter(Boolean))].sort();
+  if (sectors.join('|') === sectorKey) return;
+  sectorKey = sectors.join('|');
+  const select = $('sector-filter');
+  const previous = select.value;
+  select.innerHTML = '<option value="ALL">Semua Sektor</option>' +
+    sectors.map(s => '<option value="' + esc(s) + '">' + esc(s) + '</option>').join('');
+  if (sectors.includes(previous)) select.value = previous;
+}
+
+function filteredNews() {
+  const query = $('news-search').value.toLowerCase().trim();
+  const sector = $('sector-filter').value;
+  return allNews.filter(n =>
+    (filters.region === 'ALL' || (n.region || 'ID') === filters.region) &&
+    (filters.sentiment === 'ALL' || sentimentOf(n) === filters.sentiment) &&
+    (sector === 'ALL' || n.sector === sector) &&
+    (!query || ((n.title || '') + ' ' + (n.summary_points || '')).toLowerCase().includes(query)));
+}
+
+function newsCard(n, isNew) {
+  const text = ((n.title || '') + ' ' + (n.summary_points || '')).toUpperCase();
+  const hits = watchSymbols.filter(s => new RegExp('\\b' + s.replace(/[.\-]/g, '\\$&') + '\\b').test(text));
+  const sentiment = sentimentOf(n);
+  const sentCls = { BULLISH: 'sent-bull', BEARISH: 'sent-bear', NETRAL: 'sent-neut' }[sentiment];
+  const region = n.region === 'GLOBAL' ? 'GLOBAL' : 'ID';
+  const url = safeUrl(n.link);
+  const title = url
+    ? '<a class="news-title" href="' + url + '" target="_blank" rel="noopener noreferrer">' + esc(n.title) + '</a>'
+    : '<div class="news-title">' + esc(n.title) + '</div>';
+  const points = (n.summary_points || '').split(' | ').filter(Boolean)
+    .map(p => '<li>' + formatMarkdown(p) + '</li>').join('');
+  const age = relativeTime(n);
+
+  return '<article class="news-card' + (hits.length ? ' wl-hit' : '') + (isNew ? ' is-new' : '') + '">' +
+    '<div class="news-meta mono">' +
+      '<span><span class="region' + (region === 'GLOBAL' ? ' global' : '') + '">' + region + '</span>' +
+        '<strong>' + esc(n.source) + '</strong> • ' + esc(n.published_wib) + (age ? ' (' + age + ')' : '') + '</span>' +
+      '<span class="sent-badge ' + sentCls + '">' + sentiment + '</span>' +
+    '</div>' + title +
+    '<ul class="news-pts">' + points + '</ul>' +
+    '<div class="news-foot mono"><div class="tags">' +
+      '<span class="sector-pill">' + esc(n.sector) + '</span>' +
+      hits.map(s => '<span class="ticker-tag">★ ' + esc(s) + '</span>').join('') +
+    '</div><button class="btn-analyze" data-analyze="' + Number(n.id) + '">⚡ ANALISA</button></div>' +
+  '</article>';
+}
+
+function renderNews(previousNewest = null) {
+  const list = filteredNews();
+  $('news-count').textContent = list.length ? '· ' + list.length : '';
+  const html = list.length
+    ? list.map(n => newsCard(n, previousNewest !== null && n.id > previousNewest)).join('')
+    : '<div class="empty mono">Belum ada berita untuk filter ini.</div>';
+  if (html === lastNewsHtml) return;  // hindari kedip & posisi scroll berubah
+  lastNewsHtml = html;
+  $('news-container').innerHTML = html;
+}
+
+/* ---------- Sinkronisasi ---------- */
+async function loadDashboard() {
+  if (loading) return;
+  loading = true;
+  try {
+    const data = await api('/api/dashboard');
+    renderTicker(data.market || {});
+    renderWatchlist(data.watchlist || []);
+    const previous = newestId;
+    allNews = data.news || [];
+    newestId = allNews.reduce((max, n) => Math.max(max, n.id), previous || 0);
+    updateSummary();
+    renderNews(previous);
+    $('sync-dot').className = 'mkt-dot dot-open';
+    $('last-sync').textContent = 'SYNC ' + (data.market?.updated_at || '');
+  } catch (err) {
+    console.error('Dashboard sync error:', err);
+    $('sync-dot').className = 'mkt-dot dot-closed';
+    $('last-sync').textContent = 'Koneksi terputus, mencoba lagi...';
+  } finally {
+    loading = false;
+  }
+}
+
+/* ---------- Console ---------- */
+function switchTab(id) {
+  document.querySelectorAll('.panel-sec').forEach(s => s.classList.toggle('mobile-active', s.id === id));
+  document.querySelectorAll('.m-tab').forEach(b => b.classList.toggle('active', b.dataset.tab === id));
+}
+
+function addMessage(kind, label, bodyHtml) {
+  const div = document.createElement('div');
+  div.className = 'chat-msg ' + (kind === 'user' ? 'msg-user' : 'msg-remi');
+  div.innerHTML = '<div class="msg-label mono' + (kind === 'user' ? '' : ' pink') + '">' + esc(label) + '</div>' +
+                  '<div class="chat-body">' + bodyHtml + '</div>';
+  $('chat-box').appendChild(div);
+  $('chat-box').scrollTop = $('chat-box').scrollHeight;
+  return div;
+}
+
+let busy = false;
+async function askRemi(userLabel, userHtml, waiting, request, render) {
+  if (busy) return false;
+  busy = true;
+  $('chat-send').disabled = true;
+  switchTab('sec-chat');
+  addMessage('user', userLabel, userHtml);
+  const reply = addMessage('remi', 'REMI', '<span class="typing">' + esc(waiting) + '</span>');
+  try {
+    const data = await request();
+    $('active-model-badge').textContent = (data.model || '').toUpperCase();
+    reply.querySelector('.msg-label').textContent = 'REMI // ' + data.model;
+    reply.querySelector('.chat-body').innerHTML = render(data);
+  } catch (err) {
+    reply.querySelector('.chat-body').textContent = 'Gagal: ' + err.message;
+  } finally {
+    busy = false;
+    $('chat-send').disabled = false;
+    // Gulir ke awal jawaban, bukan ke paling bawah
+    $('chat-box').scrollTop = reply.offsetTop - $('chat-box').offsetTop - 10;
+  }
+  return true;
+}
+
+function sendMessage(text) {
+  return askRemi('KAMU', formatMarkdown(text), 'Berpikir...',
+    () => api('/api/chat', { message: text }), d => formatMarkdown(d.reply));
+}
+
+function quoteCard(q) {
+  const up = q.pct >= 0;
+  const stat = (label, value) => '<div><span>' + label + '</span>' + value + '</div>';
+  return '<div class="quote-card"><div class="quote-top"><span>' + money(q.price, q.currency) + '</span>' +
+    '<span class="' + (up ? 'up-txt' : 'down-txt') + '">' + signed(q.pct) + '</span></div>' +
+    sparkline(q.sparkline, q.sparkline[q.sparkline.length - 1] >= q.sparkline[0], 300, 56, true) +
+    '<div class="quote-stats">' + stat('5 HARI', signed(q.pct_5d)) +
+    stat('LOW 5D', money(q.low_5d, q.currency)) + stat('HIGH 5D', money(q.high_5d, q.currency)) + '</div></div>';
+}
+
+function inspectStock(symbol) {
+  askRemi('BEDAH EMITEN', 'Analisa saham <strong>' + esc(symbol) + '</strong>', 'Menarik data & berita ' + symbol + '...',
+    () => api('/api/stock/' + encodeURIComponent(symbol)),
+    d => quoteCard(d.quote) + formatMarkdown(d.briefing));
+}
+
+/* ---------- Event ---------- */
+document.addEventListener('click', async (event) => {
+  const el = event.target.closest('button');
+  if (!el) return;
+  const { tab, value, stock, remove, analyze, ask } = el.dataset;
+
+  if (tab) switchTab(tab);
+  else if (value) {
+    const group = el.closest('[data-filter]');
+    filters[group.dataset.filter] = value;
+    group.querySelectorAll('.f-btn').forEach(b => b.classList.toggle('active', b === el));
+    renderNews();
+  } else if (stock) inspectStock(stock);
+  else if (remove) {
+    try {
+      await api('/api/watchlist/remove', { symbol: remove });
+      await loadDashboard();
+    } catch (err) { $('watch-error').textContent = err.message; }
+  } else if (analyze) {
+    // Cari berdasarkan id, bukan urutan (urutan bisa bergeser saat auto-refresh)
+    const item = allNews.find(n => n.id === Number(analyze));
+    if (item) sendMessage(('Bedah dampak berita ini terhadap pasar saham & ekonomi Indonesia: "' + item.title + '"').slice(0, 1000));
+  } else if (ask) sendMessage(ask);
+});
+
+$('chat-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  const input = $('chat-input');
+  const text = input.value.trim();
+  if (!text || busy) return;
+  input.value = '';
+  sendMessage(text);
+});
+
+$('watch-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const input = $('watch-input');
+  const button = event.target.querySelector('button');
+  const symbol = input.value.trim();
+  if (!symbol) return;
+  button.disabled = true;
+  $('watch-error').textContent = '';
+  try {
+    await api('/api/watchlist/add', { symbol });
+    input.value = '';
+    await loadDashboard();
+  } catch (err) {
+    $('watch-error').textContent = err.message;
+  } finally {
+    button.disabled = false;
+  }
+});
+
+$('news-search').addEventListener('input', () => renderNews());
+$('sector-filter').addEventListener('change', () => renderNews());
+document.addEventListener('visibilitychange', () => { if (!document.hidden) loadDashboard(); });
+
+setInterval(updateClocks, 1000);
+updateClocks();
+renderTicker({});
+loadDashboard();
+setInterval(() => { if (!document.hidden) loadDashboard(); }, REFRESH_MS);

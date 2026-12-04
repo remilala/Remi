@@ -1,14 +1,17 @@
 import os
 import re
+import html
+import calendar
 import sqlite3
-import requests
-import feedparser
-from urllib.parse import urlunparse
+from contextlib import contextmanager
 from datetime import datetime, timezone
-from email.utils import parsedate_to_datetime
-import pytz
+from urllib.parse import quote_plus
+from zoneinfo import ZoneInfo
 
-WIB = pytz.timezone("Asia/Jakarta")
+import feedparser
+import requests
+
+WIB = ZoneInfo("Asia/Jakarta")
 DB_PATH = os.getenv("DB_PATH", "remi_memory.db")
 if os.path.dirname(DB_PATH):
     os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
@@ -19,212 +22,227 @@ USER_AGENT = (
     "Chrome/131.0.0.0 Safari/537.36"
 )
 
-def build_rss_url(host_parts: list, path: str, query: str = "") -> str:
-    return urlunparse(("https", "".join(host_parts), path, "", query, ""))
+GOOGLE_NEWS = "https://news.google.com/rss"
+ID_PARAMS = "hl=id&gl=ID&ceid=ID:id"
+US_PARAMS = "hl=en-US&gl=US&ceid=US:en"
+
+
+def google_search(query: str, params: str = ID_PARAMS) -> str:
+    return f"{GOOGLE_NEWS}/search?q={quote_plus(query)}&{params}"
+
 
 RSS_FEEDS = [
     # INDONESIA (ID)
-    ("CNBC Market", "ID", build_rss_url(["www.", "cnbcindonesia.", "com"], "/market/rss")),
-    ("CNBC News", "ID", build_rss_url(["www.", "cnbcindonesia.", "com"], "/news/rss")),
-    ("Detik Finance", "ID", build_rss_url(["news.", "google.", "com"], "/rss/search", "q=site:://detik.com+ekonomi+OR+saham+OR+rupiah&hl=id&gl=ID&ceid=ID:id")),
-    ("Kontan", "ID", build_rss_url(["news.", "google.", "com"], "/rss/search", "q=site:kontan.co.id+saham+OR+ekonomi&hl=id&gl=ID&ceid=ID:id")),
-    ("Bisnis ID", "ID", build_rss_url(["news.", "google.", "com"], "/rss/headlines/section/topic/BUSINESS", "hl=id&gl=ID&ceid=ID:id")),
-
-    # GLOBAL / WALL STREET (GLOBAL)
-    ("CNBC US Finance", "GLOBAL", build_rss_url(["search.", "cnbc.", "com"], "/rs/search/combinedcms/view.xml", "partnerId=wrss01&id=10000664")),
-    ("MarketWatch", "GLOBAL", build_rss_url(["feeds.", "content.", "dowjones.", "io"], "/public/rss/mw_topstories")),
-    ("Global Markets", "GLOBAL", build_rss_url(["news.", "google.", "com"], "/rss/headlines/section/topic/BUSINESS", "hl=en-US&gl=US&ceid=US:en")),
+    ("CNBC Market", "ID", "https://www.cnbcindonesia.com/market/rss"),
+    ("CNBC News", "ID", "https://www.cnbcindonesia.com/news/rss"),
+    ("Detik Finance", "ID", google_search("site:detik.com ekonomi OR saham OR rupiah when:1d")),
+    ("Kontan", "ID", google_search("site:kontan.co.id saham OR ekonomi when:1d")),
+    ("Bisnis ID", "ID", f"{GOOGLE_NEWS}/headlines/section/topic/BUSINESS?{ID_PARAMS}"),
+    # GLOBAL / WALL STREET
+    ("CNBC US Finance", "GLOBAL",
+     "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=10000664"),
+    ("MarketWatch", "GLOBAL", "https://feeds.content.dowjones.io/public/rss/mw_topstories"),
+    ("Global Markets", "GLOBAL", f"{GOOGLE_NEWS}/headlines/section/topic/BUSINESS?{US_PARAMS}"),
 ]
 
 SPAM_KEYWORDS = [
-    "zodiak", "ramalan", "sinopsis", "artis", "seleb",
+    "zodiak", "ramalan bintang", "sinopsis", "artis", "seleb", "selebriti", "selebgram",
     "resep", "wisata", "viral tiktok", "drama korea", "drakor",
-    "horoscope", "celebrity", "recipe"
+    "horoscope", "celebrity", "recipe",
 ]
+# \b agar "artis" tidak ikut membuang kata lain yang hanya mengandung potongannya
+SPAM_PATTERN = re.compile(r"\b(" + "|".join(map(re.escape, SPAM_KEYWORDS)) + r")\b", re.I)
+
+DEFAULT_WATCHLIST = ["BBCA", "BBRI", "BMRI", "ANTM"]
+
 
 def clean_html(raw_html: str) -> str:
-    clean = re.sub(r"<[^>]+>", " ", raw_html or "")
-    return re.sub(r"\s+", " ", clean).strip()
+    text = re.sub(r"<[^>]+>", " ", raw_html or "")
+    return re.sub(r"\s+", " ", html.unescape(text)).strip()
+
+
+@contextmanager
+def db():
+    """Koneksi SQLite yang selalu commit/rollback dan ditutup."""
+    conn = sqlite3.connect(DB_PATH, timeout=15)
+    conn.row_factory = sqlite3.Row
+    try:
+        with conn:
+            yield conn
+    finally:
+        conn.close()
+
 
 def init_db():
-    conn = sqlite3.connect(DB_PATH)
-    c = conn.cursor()
-    c.execute("CREATE TABLE IF NOT EXISTS seen_links (link TEXT PRIMARY KEY)")
-    c.execute("""
-        CREATE TABLE IF NOT EXISTS important_news (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            source TEXT,
-            region TEXT DEFAULT 'ID',
-            title TEXT,
-            summary_points TEXT,
-            sentiment TEXT,
-            sector TEXT,
-            link TEXT UNIQUE,
-            model_used TEXT,
-            published_wib TEXT
-        )
-    """)
-    try:
-        c.execute("ALTER TABLE important_news ADD COLUMN region TEXT DEFAULT 'ID'")
-    except sqlite3.OperationalError:
-        pass
+    with db() as conn:
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("CREATE TABLE IF NOT EXISTS seen_links (link TEXT PRIMARY KEY)")
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS important_news (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                source TEXT,
+                region TEXT DEFAULT 'ID',
+                title TEXT,
+                summary_points TEXT,
+                sentiment TEXT,
+                sector TEXT,
+                link TEXT UNIQUE,
+                model_used TEXT,
+                published_wib TEXT,
+                published_at TEXT
+            )
+        """)
+        columns = {r["name"] for r in conn.execute("PRAGMA table_info(important_news)")}
+        if "region" not in columns:
+            conn.execute("ALTER TABLE important_news ADD COLUMN region TEXT DEFAULT 'ID'")
+        if "published_at" not in columns:
+            conn.execute("ALTER TABLE important_news ADD COLUMN published_at TEXT")
 
-    c.execute("CREATE TABLE IF NOT EXISTS watchlist (symbol TEXT PRIMARY KEY)")
-    for default_sym in ["BBCA", "BBRI", "BMRI", "ANTM"]:
-        c.execute("INSERT OR IGNORE INTO watchlist (symbol) VALUES (?)", (default_sym,))
-    conn.commit()
-    conn.close()
+        # Watchlist default hanya diisi SEKALI, supaya emiten yang dihapus tidak muncul lagi.
+        has_table = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='watchlist'"
+        ).fetchone()
+        if not has_table:
+            conn.execute("CREATE TABLE watchlist (symbol TEXT PRIMARY KEY)")
+            conn.executemany("INSERT INTO watchlist (symbol) VALUES (?)",
+                             [(s,) for s in DEFAULT_WATCHLIST])
+
 
 def mark_links_seen(articles: list):
-    if not articles:
-        return
-    conn = sqlite3.connect(DB_PATH)
-    c = conn.cursor()
-    for art in articles:
-        link = art.get("link", "").strip()
-        if link:
-            c.execute("INSERT OR IGNORE INTO seen_links (link) VALUES (?)", (link,))
-    conn.commit()
-    conn.close()
+    links = [(a.get("link", "").strip(),) for a in articles if a.get("link", "").strip()]
+    if links:
+        with db() as conn:
+            conn.executemany("INSERT OR IGNORE INTO seen_links (link) VALUES (?)", links)
 
-def fetch_fresh_articles(max_age_minutes=30, ignore_seen=False, max_items=20):
-    fresh = []
+
+def _entry_datetime(entry):
+    """Waktu terbit (UTC). feedparser sudah menangani format RSS maupun Atom."""
+    parsed = entry.get("published_parsed") or entry.get("updated_parsed")
+    if not parsed:
+        return None
+    return datetime.fromtimestamp(calendar.timegm(parsed), tz=timezone.utc)
+
+
+def _download_feed(url: str):
+    resp = requests.get(url, headers={"User-Agent": USER_AGENT}, timeout=8)
+    resp.raise_for_status()
+    return feedparser.parse(resp.content)
+
+
+def fetch_fresh_articles(max_age_minutes=30, max_items=20):
     now_utc = datetime.now(timezone.utc)
-    conn = sqlite3.connect(DB_PATH)
-    c = conn.cursor()
+    candidates = []
 
+    # Unduh semua feed dulu, baru sentuh database (agar DB tidak terkunci selama request)
     for source, region, url in RSS_FEEDS:
         try:
-            resp = requests.get(url, headers={"User-Agent": USER_AGENT}, timeout=8)
-            feed = feedparser.parse(resp.content)
-            for entry in feed.entries[:10]:
-                link = entry.get("link", "").strip()
-                title = clean_html(entry.get("title", ""))
-                summary = clean_html(entry.get("summary", ""))
-
-                if not link or not title:
-                    continue
-
-                if not ignore_seen:
-                    c.execute("SELECT 1 FROM seen_links WHERE link = ?", (link,))
-                    if c.fetchone():
-                        continue
-
-                if any(bad in title.lower() for bad in SPAM_KEYWORDS):
-                    c.execute("INSERT OR IGNORE INTO seen_links (link) VALUES (?)", (link,))
-                    continue
-
-                pub_str = entry.get("published", "") or entry.get("updated", "")
-                if pub_str:
-                    try:
-                        pub_dt = parsedate_to_datetime(pub_str)
-                        if pub_dt.tzinfo is None:
-                            pub_dt = pub_dt.replace(tzinfo=timezone.utc)
-                        age_min = (now_utc - pub_dt).total_seconds() / 60.0
-                        pub_wib = pub_dt.astimezone(WIB).strftime("%H:%M WIB")
-                    except Exception:
-                        age_min = 5.0
-                        pub_wib = datetime.now(WIB).strftime("%H:%M WIB")
-                else:
-                    age_min = 5.0
-                    pub_wib = datetime.now(WIB).strftime("%H:%M WIB")
-
-                if ignore_seen or (-5 <= age_min <= max_age_minutes):
-                    fresh.append({
-                        "source": source,
-                        "region": region,
-                        "title": title,
-                        "summary": summary[:350],
-                        "link": link,
-                        "age_minutes": max(0.1, round(age_min, 1)),
-                        "published_wib": pub_wib
-                    })
+            feed = _download_feed(url)
         except Exception as e:
             print(f"[RSS Error {source}] {e}")
+            continue
 
-    conn.commit()
-    conn.close()
-    fresh.sort(key=lambda x: x["age_minutes"])
-    return fresh[:max_items]
+        for entry in feed.entries[:15]:
+            link = entry.get("link", "").strip()
+            title = clean_html(entry.get("title", ""))
+            if not link.startswith(("http://", "https://")) or not title:
+                continue
+            if SPAM_PATTERN.search(title):
+                continue
+
+            # Tanpa tanggal valid kita tidak bisa memastikan beritanya baru -> lewati
+            pub_dt = _entry_datetime(entry)
+            if pub_dt is None:
+                continue
+            age_min = (now_utc - pub_dt).total_seconds() / 60.0
+            if not -5 <= age_min <= max_age_minutes:
+                continue
+
+            local = pub_dt.astimezone(WIB)
+            candidates.append({
+                "source": source,
+                "region": region,
+                "title": title,
+                "summary": clean_html(entry.get("summary", ""))[:350],
+                "link": link,
+                "age_minutes": max(0.1, round(age_min, 1)),
+                "published_wib": local.strftime("%H:%M WIB"),
+                "published_at": local.isoformat(timespec="seconds"),
+            })
+
+    candidates.sort(key=lambda a: a["age_minutes"])
+    fresh, used = [], set()
+    with db() as conn:
+        for art in candidates:
+            keys = {art["link"], art["title"].lower()}
+            if keys & used:
+                continue
+            if conn.execute("SELECT 1 FROM seen_links WHERE link = ?", (art["link"],)).fetchone():
+                continue
+            used |= keys
+            fresh.append(art)
+            if len(fresh) >= max_items:
+                break
+    return fresh
+
 
 def fetch_stock_news(symbol: str, limit=4) -> list:
     clean = symbol.upper().strip()
     if clean.endswith(".US"):
-        base = clean[:-3]
-        query = f"q={base}+stock+market&hl=en-US&gl=US&ceid=US:en"
+        url = google_search(f"{clean[:-3]} stock when:14d", US_PARAMS)
     else:
-        base = clean.replace(".JK", "")
-        query = f"q=saham+{base}+indonesia&hl=id&gl=ID&ceid=ID:id"
+        url = google_search(f"saham {clean.removesuffix('.JK')} when:14d")
 
-    url = build_rss_url(["news.", "google.", "com"], "/rss/search", query)
-    headlines = []
     try:
-        resp = requests.get(url, headers={"User-Agent": USER_AGENT}, timeout=8)
-        feed = feedparser.parse(resp.content)
-        for entry in feed.entries[:limit]:
-            title = clean_html(entry.get("title", ""))
-            if title:
-                headlines.append(title)
+        feed = _download_feed(url)
+        titles = [clean_html(e.get("title", "")) for e in feed.entries[:limit]]
+        return [t for t in titles if t]
     except Exception as e:
         print(f"[Stock News Error {clean}] {e}")
-    return headlines
+        return []
+
 
 def save_important_news(art: dict, analysis: dict) -> bool:
-    conn = sqlite3.connect(DB_PATH)
-    c = conn.cursor()
-
     final_title = analysis.get("judul_id") or art["title"]
-    c.execute(
-        "SELECT 1 FROM important_news WHERE link = ? OR title = ? OR title = ?",
-        (art["link"], art["title"], final_title)
-    )
-    if c.fetchone():
-        conn.close()
-        return False
+    published_at = art.get("published_at") or datetime.now(WIB).isoformat(timespec="seconds")
+    with db() as conn:
+        if conn.execute(
+            "SELECT 1 FROM important_news WHERE link = ? OR title = ? OR title = ?",
+            (art["link"], art["title"], final_title),
+        ).fetchone():
+            return False
+        cur = conn.execute("""
+            INSERT OR IGNORE INTO important_news
+            (source, region, title, summary_points, sentiment, sector, link,
+             model_used, published_wib, published_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, (
+            art["source"], art.get("region", "ID"), final_title,
+            " | ".join(str(p) for p in analysis.get("poin", [])),
+            analysis.get("sentimen", "Netral"), analysis.get("sektor", "Umum"),
+            art["link"], analysis.get("model_used", "AI"),
+            art["published_wib"], published_at,
+        ))
+        return cur.rowcount == 1
 
-    points_str = " | ".join(analysis.get("poin", []))
-    region = art.get("region", "ID")
 
-    c.execute("""
-        INSERT INTO important_news 
-        (source, region, title, summary_points, sentiment, sector, link, model_used, published_wib)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-    """, (
-        art["source"], region, final_title, points_str,
-        analysis.get("sentimen", "Netral"), analysis.get("sektor", "Umum"),
-        art["link"], analysis.get("model_used", "AI"), art["published_wib"]
-    ))
-    conn.commit()
-    conn.close()
-    return True
+def get_recent_news(limit=60):
+    with db() as conn:
+        rows = conn.execute(
+            "SELECT * FROM important_news ORDER BY id DESC LIMIT ?", (limit,)
+        ).fetchall()
+    return [dict(r) for r in rows]
 
-def get_recent_news(limit=40):
-    conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row
-    c = conn.cursor()
-    c.execute("SELECT * FROM important_news ORDER BY id DESC LIMIT ?", (limit,))
-    rows = [dict(r) for r in c.fetchall()]
-    conn.close()
-    return rows
 
 def get_watchlist():
-    conn = sqlite3.connect(DB_PATH)
-    c = conn.cursor()
-    c.execute("SELECT symbol FROM watchlist ORDER BY symbol ASC")
-    syms = [r[0] for r in c.fetchall()]
-    conn.close()
-    return syms
+    with db() as conn:
+        return [r["symbol"] for r in conn.execute("SELECT symbol FROM watchlist ORDER BY symbol")]
+
 
 def add_watchlist(symbol: str):
-    conn = sqlite3.connect(DB_PATH)
-    c = conn.cursor()
-    c.execute("INSERT OR IGNORE INTO watchlist (symbol) VALUES (?)", (symbol.upper().strip(),))
-    conn.commit()
-    conn.close()
+    with db() as conn:
+        conn.execute("INSERT OR IGNORE INTO watchlist (symbol) VALUES (?)", (symbol,))
+
 
 def remove_watchlist(symbol: str):
-    conn = sqlite3.connect(DB_PATH)
-    c = conn.cursor()
-    c.execute("DELETE FROM watchlist WHERE symbol = ?", (symbol.upper().strip(),))
-    conn.commit()
-    conn.close()
+    with db() as conn:
+        conn.execute("DELETE FROM watchlist WHERE symbol = ?", (symbol.upper().strip(),))
