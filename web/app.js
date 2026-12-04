@@ -34,23 +34,23 @@ function buildSparklineSVG(points, isUp) {
   const coords = points.map((val, idx) => {
     const x = (idx / (points.length - 1)) * w;
     const y = h - 2 - ((val - min) / span) * (h - 4);
-    return `${x.toFixed(1)},${y.toFixed(1)}`;
+    return x.toFixed(1) + ',' + y.toFixed(1);
   }).join(' ');
   const stroke = isUp ? '#10b981' : '#ef4444';
-  return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" style="overflow:visible;">
-    <polyline fill="none" stroke="${stroke}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" points="${coords}" />
-  </svg>`;
+  return '<svg width="' + w + '" height="' + h + '" viewBox="0 0 ' + w + ' ' + h + '" style="overflow:visible;">' +
+    '<polyline fill="none" stroke="' + stroke + '" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" points="' + coords + '" />' +
+  '</svg>';
 }
 
 function getCountdownText(isOpen, dayName, minsNow, openMins, closeMins) {
   if (dayName === 'Sat' || dayName === 'Sun') return '(Weekend)';
   if (isOpen) {
     const diff = closeMins - minsNow;
-    return `(Tutup ${Math.floor(diff / 60)}j ${diff % 60}m)`;
+    return '(Tutup ' + Math.floor(diff / 60) + 'j ' + (diff % 60) + 'm)';
   }
   if (minsNow < openMins) {
     const diff = openMins - minsNow;
-    return `(Buka ${Math.floor(diff / 60)}j ${diff % 60}m)`;
+    return '(Buka ' + Math.floor(diff / 60) + 'j ' + (diff % 60) + 'm)';
   }
   return '(Besok)';
 }
@@ -112,8 +112,8 @@ function getRelativeTimeLabel(wibStr) {
   let diff = nowMins - artMins;
   if (diff < 0) diff += 1440;
   if (diff < 1) return 'Baru saja';
-  if (diff < 60) return `${diff} mnt lalu`;
-  return `${Math.floor(diff / 60)}j ${diff % 60}m lalu`;
+  if (diff < 60) return diff + ' mnt lalu';
+  return Math.floor(diff / 60) + 'j ' + (diff % 60) + 'm lalu';
 }
 function updateSentimentSummaryAndSectors() {
   let bull = 0, bear = 0, neut = 0;
@@ -308,28 +308,26 @@ async function inspectStock(symbol) {
     switchMobileTab('sec-chat', chatTab);
   }
   const box = document.getElementById('chat-box');
-  const loadId = 'load-' + Date.now();
-  box.innerHTML +=
-    '<div class="chat-msg msg-user">' +
-      '<div class="mono" style="font-size:10px; color:#848496; margin-bottom:4px;">BEDAH EMITEN</div>' +
-      '<div>Analisa saham <strong>' + symbol + '</strong></div>' +
-    '</div>' +
-    '<div id="' + loadId + '" class="chat-msg msg-remi">' +
-      '<div class="mono pink" style="font-size:10px; margin-bottom:4px;">REMI ANALYST</div>' +
-      '<div class="mono" style="font-size:11px; color:#848496;">Menarik data 5D & berita ' + symbol + '...</div>' +
-    '</div>';
+
+  const userDiv = document.createElement('div');
+  userDiv.className = 'chat-msg msg-user';
+  userDiv.innerHTML = '<div class="mono" style="font-size:10px; color:#848496; margin-bottom:4px;">BEDAH EMITEN</div>' +
+                      '<div class="chat-body">Analisa saham <strong>' + symbol + '</strong></div>';
+  box.appendChild(userDiv);
+
+  const remiDiv = document.createElement('div');
+  remiDiv.className = 'chat-msg msg-remi';
+  remiDiv.innerHTML = '<div class="mono pink" style="font-size:10px; margin-bottom:4px;">REMI ANALYST</div>' +
+                      '<div class="mono" style="font-size:11px; color:#848496;">Menarik data 5D & berita ' + symbol + '...</div>';
+  box.appendChild(remiDiv);
   box.scrollTop = box.scrollHeight;
 
   const res = await fetch('/api/stock/' + symbol);
   const data = await res.json();
   document.getElementById('active-model-badge').innerText = data.model.toUpperCase();
 
-  const loadEl = document.getElementById(loadId);
-  if (loadEl) {
-    loadEl.innerHTML =
-      '<div class="mono pink" style="font-size:10px; margin-bottom:6px;">REMI BRIEFING // ' + symbol + ' (' + data.model + ')</div>' +
-      '<div class="chat-body">' + formatMarkdown(data.briefing) + '</div>';
-  }
+  remiDiv.innerHTML = '<div class="mono pink" style="font-size:10px; margin-bottom:6px;">REMI BRIEFING // ' + symbol + ' (' + data.model + ')</div>' +
+                      '<div class="chat-body">' + formatMarkdown(data.briefing) + '</div>';
   box.scrollTop = box.scrollHeight;
 }
 
@@ -348,27 +346,26 @@ async function addWatch() {
 async function removeWatch(symbol) {
   await fetch('/api/watchlist/remove', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ symbol })
-  });
-  loadDashboard();
+headers: { 'Content-Type': 'application/json' },
+body: JSON.stringify({ symbol })
+});
+loadDashboard();
 }
-
 async function sendChat() {
 const input = document.getElementById('chat-input');
 const msg = input.value.trim();
 if (!msg) return;
 const box = document.getElementById('chat-box');
-const loadId = 'chat-' + Date.now();
-box.innerHTML +=
-'' +
-'KAMU' +
-'' + formatMarkdown(msg) + '' +
-'' +
-'' +
-'REMI' +
-'Berpikir...' +
-'';
+const userDiv = document.createElement('div');
+userDiv.className = 'chat-msg msg-user';
+userDiv.innerHTML = 'KAMU' +
+'' + formatMarkdown(msg) + '';
+box.appendChild(userDiv);
+const remiDiv = document.createElement('div');
+remiDiv.className = 'chat-msg msg-remi';
+remiDiv.innerHTML = 'REMI' +
+'Berpikir...';
+box.appendChild(remiDiv);
 input.value = '';
 box.scrollTop = box.scrollHeight;
 const res = await fetch('/api/chat', {
@@ -378,12 +375,8 @@ body: JSON.stringify({ message: msg })
 });
 const data = await res.json();
 document.getElementById('active-model-badge').innerText = data.model.toUpperCase();
-const loadEl = document.getElementById(loadId);
-if (loadEl) {
-loadEl.innerHTML =
-'REMI // ' + data.model + '' +
+remiDiv.innerHTML = 'REMI // ' + data.model + '' +
 '' + formatMarkdown(data.reply) + '';
-}
 box.scrollTop = box.scrollHeight;
 }
 loadDashboard();
