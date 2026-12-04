@@ -1,3 +1,4 @@
+import os
 import re
 import sqlite3
 import requests
@@ -8,7 +9,6 @@ from email.utils import parsedate_to_datetime
 import pytz
 
 WIB = pytz.timezone("Asia/Jakarta")
-import os
 DB_PATH = os.getenv("DB_PATH", "remi_memory.db")
 if os.path.dirname(DB_PATH):
     os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
@@ -75,7 +75,19 @@ def init_db():
     conn.commit()
     conn.close()
 
-def fetch_fresh_articles(max_age_minutes=20, ignore_seen=False, max_items=16):
+def mark_links_seen(articles: list):
+    if not articles:
+        return
+    conn = sqlite3.connect(DB_PATH)
+    c = conn.cursor()
+    for art in articles:
+        link = art.get("link", "").strip()
+        if link:
+            c.execute("INSERT OR IGNORE INTO seen_links (link) VALUES (?)", (link,))
+    conn.commit()
+    conn.close()
+
+def fetch_fresh_articles(max_age_minutes=30, ignore_seen=False, max_items=20):
     fresh = []
     now_utc = datetime.now(timezone.utc)
     conn = sqlite3.connect(DB_PATH)
@@ -85,7 +97,7 @@ def fetch_fresh_articles(max_age_minutes=20, ignore_seen=False, max_items=16):
         try:
             resp = requests.get(url, headers={"User-Agent": USER_AGENT}, timeout=8)
             feed = feedparser.parse(resp.content)
-            for entry in feed.entries[:8]:
+            for entry in feed.entries[:10]:
                 link = entry.get("link", "").strip()
                 title = clean_html(entry.get("title", ""))
                 summary = clean_html(entry.get("summary", ""))
@@ -98,9 +110,8 @@ def fetch_fresh_articles(max_age_minutes=20, ignore_seen=False, max_items=16):
                     if c.fetchone():
                         continue
 
-                c.execute("INSERT OR IGNORE INTO seen_links (link) VALUES (?)", (link,))
-
                 if any(bad in title.lower() for bad in SPAM_KEYWORDS):
+                    c.execute("INSERT OR IGNORE INTO seen_links (link) VALUES (?)", (link,))
                     continue
 
                 pub_str = entry.get("published", "") or entry.get("updated", "")
@@ -162,13 +173,16 @@ def save_important_news(art: dict, analysis: dict) -> bool:
     conn = sqlite3.connect(DB_PATH)
     c = conn.cursor()
 
-    c.execute("SELECT 1 FROM important_news WHERE link = ? OR title = ?", (art["link"], art["title"]))
+    final_title = analysis.get("judul_id") or art["title"]
+    c.execute(
+        "SELECT 1 FROM important_news WHERE link = ? OR title = ? OR title = ?",
+        (art["link"], art["title"], final_title)
+    )
     if c.fetchone():
         conn.close()
         return False
 
     points_str = " | ".join(analysis.get("poin", []))
-    final_title = analysis.get("judul_id") or art["title"]
     region = art.get("region", "ID")
 
     c.execute("""
@@ -184,7 +198,7 @@ def save_important_news(art: dict, analysis: dict) -> bool:
     conn.close()
     return True
 
-def get_recent_news(limit=30):
+def get_recent_news(limit=40):
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
     c = conn.cursor()
