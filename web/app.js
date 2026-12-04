@@ -235,6 +235,13 @@ async function loadDashboard() {
     const res = await fetch('/api/dashboard');
     const data = await res.json();
 
+    if (data.market && data.market.sp500) {
+      const sp = data.market.sp500;
+      const cls = sp.pct >= 0 ? 'up-txt' : 'down-txt';
+      const sign = sp.pct > 0 ? '+' : '';
+      document.getElementById('sp500-val').innerHTML =
+        sp.price.toLocaleString() + ' <span class="' + cls + '">(' + sign + sp.pct + '%)</span>';
+    }
     if (data.market && data.market.ihsg) {
       const m = data.market.ihsg;
       const cls = m.pct >= 0 ? 'up-txt' : 'down-txt';
@@ -348,14 +355,13 @@ async function removeWatch(symbol) {
 }
 
 async function sendChat() {
-  const input = document.getElementById('chat-input');
-  const msg = input.value.trim();
-  if (!msg) return;
-
-  const box = document.getElementById('chat-box');
-  const loadId = 'chat-' + Date.now();
-  box.innerHTML +=
-    '<div class="chat-msg msg-user">' +
+const input = document.getElementById('chat-input');
+const msg = input.value.trim();
+if (!msg) return;
+const box = document.getElementById('chat-box');
+const loadId = 'chat-' + Date.now();
+box.innerHTML +=
+'' +
 'KAMU' +
 '' + formatMarkdown(msg) + '' +
 '' +
