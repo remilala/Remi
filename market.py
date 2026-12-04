@@ -75,7 +75,7 @@ def fetch_yahoo_chart(yahoo_symbol: str):
 def get_market_overview():
     result = {}
     tickers = [
-        ("sp500", "^GSPC"),
+        ("sp500", "ES=F"),
         ("ihsg", "^JKSE"),
         ("usdidr", "IDR=X"),
         ("gold", "GC=F"),
