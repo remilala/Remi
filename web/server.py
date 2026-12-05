@@ -1,9 +1,9 @@
 import asyncio
-import base64
 import os
 import secrets
 import time
 from collections import defaultdict, deque
+from urllib.parse import unquote
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -11,7 +11,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -25,8 +25,11 @@ from brain import chat_with_remi, analyze_stock_briefing
 STATIC_DIR = Path(__file__).parent / "static"
 PASSWORD = os.getenv("REMI_PASSWORD", "").strip()
 MAX_WATCHLIST = 30
-AI_LIMIT_PER_MINUTE = 10
+AI_LIMIT_PER_MINUTE = 10          # per pengguna
+MAX_WRONG_PASSWORD = 5            # per pengguna, per 5 menit
+ON_RAILWAY = any(key.startswith("RAILWAY_") for key in os.environ)
 _hits = defaultdict(deque)
+_wrong = defaultdict(deque)
 
 
 @asynccontextmanager
@@ -39,31 +42,40 @@ app = FastAPI(title="REMI Financial Terminal", lifespan=lifespan, docs_url=None,
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 
-def _authorized(header: str) -> bool:
-    try:
-        scheme, encoded = header.split(" ", 1)
-        password = base64.b64decode(encoded).decode().split(":", 1)[1]
-    except Exception:
-        return False
-    return scheme.lower() == "basic" and secrets.compare_digest(password.encode(), PASSWORD.encode())
+def client_ip(request: Request) -> str:
+    # Di Railway semua request lewat proxy; IP asli pengguna ada di X-Real-IP.
+    # Tanpa ini, semua teman berbagi satu jatah batas yang sama.
+    if ON_RAILWAY and request.headers.get("x-real-ip"):
+        return request.headers["x-real-ip"]
+    return request.client.host if request.client else "?"
 
 
-@app.middleware("http")
-async def password_gate(request: Request, call_next):
-    if PASSWORD and not _authorized(request.headers.get("authorization", "")):
-        return Response(status_code=401, headers={"WWW-Authenticate": 'Basic realm="REMI"'})
-    return await call_next(request)
+def _recent(queue: deque, window: int) -> deque:
+    now = time.monotonic()
+    while queue and now - queue[0] > window:
+        queue.popleft()
+    return queue
+
+
+def require_password(request: Request):
+    """Hanya fitur analis AI yang dikunci. Tanpa REMI_PASSWORD, analis terbuka."""
+    if not PASSWORD:
+        return
+    wrong = _recent(_wrong[client_ip(request)], 300)
+    if len(wrong) >= MAX_WRONG_PASSWORD:
+        raise HTTPException(429, "Terlalu banyak password salah. Coba lagi 5 menit.")
+    given = unquote(request.headers.get("x-remi-password", ""))
+    if not secrets.compare_digest(given.encode(), PASSWORD.encode()):
+        wrong.append(time.monotonic())
+        raise HTTPException(401, "Password salah.")
 
 
 def rate_limit(request: Request):
     """Lindungi kuota API AI dari spam."""
-    queue = _hits[request.client.host if request.client else "?"]
-    now = time.monotonic()
-    while queue and now - queue[0] > 60:
-        queue.popleft()
+    queue = _recent(_hits[client_ip(request)], 60)
     if len(queue) >= AI_LIMIT_PER_MINUTE:
         raise HTTPException(429, "Terlalu banyak permintaan, tunggu sebentar.")
-    queue.append(now)
+    queue.append(time.monotonic())
 
 
 class ChatReq(BaseModel):
@@ -89,11 +101,18 @@ async def dashboard_data():
         asyncio.to_thread(get_watchlist_quotes, symbols),
         asyncio.to_thread(get_market_overview),
     )
-    return {"market": market, "watchlist": quotes, "news": news}
+    return {"market": market, "watchlist": quotes, "news": news, "locked": bool(PASSWORD)}
+
+
+@app.post("/api/unlock")
+async def api_unlock(request: Request):
+    require_password(request)
+    return {"status": "ok"}
 
 
 @app.get("/api/stock/{symbol}")
 async def inspect_stock(symbol: str, request: Request):
+    require_password(request)
     clean = normalize_symbol(symbol)
     if not clean:
         raise HTTPException(400, "Kode saham tidak valid.")
@@ -140,6 +159,7 @@ def _market_context() -> str:
 
 @app.post("/api/chat")
 async def api_chat(req: ChatReq, request: Request):
+    require_password(request)
     rate_limit(request)
     recent, market = await asyncio.gather(
         asyncio.to_thread(get_recent_news, 10),
