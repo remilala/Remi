@@ -56,22 +56,47 @@ RSS_FEEDS = [
     ("Jepang & Korea", "ASIA", google_search('"Bank of Japan" OR yen OR KOSPI when:1d', US_PARAMS)),
     ("India", "ASIA", google_search('India economy OR Sensex OR RBI when:1d', US_PARAMS)),
     ("ASEAN", "ASIA", google_search('Singapore OR Malaysia OR Thailand OR Vietnam economy stocks when:1d', US_PARAMS)),
-    # GLOBAL / WALL STREET
-    ("CNBC US Finance", "GLOBAL",
+    # EROPA
+    ("ECB", "EROPA", "https://www.ecb.europa.eu/rss/press.html"),
+    ("Zona Euro", "EROPA", google_search('ECB OR eurozone economy when:1d', US_PARAMS)),
+    ("Bursa Eropa", "EROPA", google_search('"European stocks" OR STOXX OR DAX OR FTSE when:1d', US_PARAMS)),
+    ("Inggris", "EROPA", google_search('"Bank of England" OR "UK economy" when:1d', US_PARAMS)),
+    ("Jerman & Prancis", "EROPA", google_search('Germany OR France economy markets when:1d', US_PARAMS)),
+    ("Eropa Lainnya", "EROPA", google_search('Switzerland OR Italy OR Spain OR Nordic economy when:1d', US_PARAMS)),
+    # AMERIKA
+    ("CNBC US Finance", "AMERIKA",
      "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=10000664"),
-    ("MarketWatch", "GLOBAL", "https://feeds.content.dowjones.io/public/rss/mw_topstories"),
+    ("CNBC Top News", "AMERIKA",
+     "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=100003114"),
+    ("CNBC Investing", "AMERIKA",
+     "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=15839069"),
+    ("MarketWatch", "AMERIKA", "https://feeds.content.dowjones.io/public/rss/mw_topstories"),
+    ("WSJ Markets", "AMERIKA", "https://feeds.content.dowjones.io/public/rss/RSSMarketsMain"),
+    ("Federal Reserve", "AMERIKA", "https://www.federalreserve.gov/feeds/press_all.xml"),
+    ("Amerika Latin & Kanada", "AMERIKA",
+     google_search('Brazil OR Mexico OR Canada economy markets when:1d', US_PARAMS)),
+    # GLOBAL (lintas benua)
     ("Global Markets", "GLOBAL", f"{GOOGLE_NEWS}/headlines/section/topic/BUSINESS?{US_PARAMS}"),
+    ("BBC Business", "GLOBAL", "https://feeds.bbci.co.uk/news/business/rss.xml"),
+    ("Minyak & Komoditas", "GLOBAL", google_search('OPEC OR "oil prices" OR "gold prices" when:1d', US_PARAMS)),
+    ("IMF & Bank Dunia", "GLOBAL", google_search('IMF OR "World Bank" OR WTO economy when:1d', US_PARAMS)),
+    ("Timur Tengah & Afrika", "GLOBAL",
+     google_search('"Middle East" OR Africa economy markets when:1d', US_PARAMS)),
+    ("Australia", "GLOBAL", google_search('Australia economy OR RBA OR ASX when:1d', US_PARAMS)),
+    ("CoinDesk", "GLOBAL", "https://www.coindesk.com/arc/outboundfeeds/rss/"),
+    ("Cointelegraph", "GLOBAL", "https://cointelegraph.com/rss"),
 ]
 
-# Porsi per putaran: Indonesia diutamakan, lalu Asia, lalu Global
-REGION_ORDER = ["ID", "ASIA", "ID", "GLOBAL", "ASIA", "ID"]
+# Porsi per putaran: Indonesia diutamakan, lalu benua lain bergiliran
+REGION_ORDER = ["ID", "ASIA", "ID", "EROPA", "AMERIKA", "ID", "ASIA", "GLOBAL"]
+REGIONS = ("ID", "ASIA", "EROPA", "AMERIKA", "GLOBAL")
 SOURCE_STATUS = {}   # diisi radar, ditampilkan di web
 
 TOPICS = {
     "saham": ["saham", "ihsg", "bursa", "emiten", "ipo", "dividen", "stock", "stocks", "shares",
-              "wall street", "nasdaq", "nikkei", "hang seng", "kospi", "sensex"],
+              "wall street", "nasdaq", "nikkei", "hang seng", "kospi", "sensex", "stoxx", "dax", "ftse"],
     "bank_sentral": ["bank indonesia", "bi rate", "suku bunga", "the fed", "federal reserve", "ecb",
-                     "boj", "pboc", "rbi", "bank sentral", "interest rate", "central bank"],
+                     "boj", "pboc", "rbi", "bank of england", "rba", "bank sentral", "interest rate", "central bank"],
     "komoditas": ["emas", "minyak", "batu bara", "batubara", "nikel", "cpo", "sawit", "tembaga",
                   "komoditas", "gold", "oil"],
     "mata_uang": ["rupiah", "dolar", "yen", "yuan", "rupee", "won", "kurs", "valas", "mata uang"],
@@ -230,7 +255,7 @@ def fetch_fresh_articles(max_age_minutes=30, max_items=20):
             })
 
     candidates.sort(key=lambda a: a["age_minutes"])
-    queues = {"ID": [], "ASIA": [], "GLOBAL": []}
+    queues = {region: [] for region in REGIONS}
     with db() as conn:
         known = [_title_words(r["title"]) for r in conn.execute(
             "SELECT title FROM important_news ORDER BY id DESC LIMIT 200")]
@@ -282,7 +307,7 @@ def save_important_news(art: dict, analysis: dict) -> bool:
              model_used, published_wib, published_at)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """, (
-            art["source"], art.get("region", "ID"), final_title,
+            art["source"], analysis.get("wilayah") or art.get("region", "ID"), final_title,
             " | ".join(str(p) for p in analysis.get("poin", [])),
             analysis.get("sentimen", "Netral"), analysis.get("sektor", "Umum"),
             art["link"], analysis.get("model_used", "AI"),
@@ -299,6 +324,14 @@ def get_recent_news(limit=60):
     return [dict(r) for r in rows]
 
 
+def _in_region(row_region: str, wanted: str) -> bool:
+    if wanted == "ALL":
+        return True
+    if wanted == "GLOBAL":          # GLOBAL = semua berita luar negeri
+        return row_region != "ID"
+    return row_region == wanted
+
+
 def search_news(region="ALL", sentiment="ALL", topic="ALL", sector="ALL", q="", limit=40):
     """Cari di arsip (maks. 3000 berita terakhir). Hitungan sentimen mengabaikan filter sentimen."""
     with db() as conn:
@@ -311,7 +344,7 @@ def search_news(region="ALL", sentiment="ALL", topic="ALL", sector="ALL", q="", 
     matches = []
     for row in rows:
         text = f"{row['title']} {row['summary_points']} {row['sector']}"
-        if region != "ALL" and (row["region"] or "ID") != region:
+        if not _in_region(row["region"] or "ID", region):
             continue
         if sector != "ALL" and row["sector"] != sector:
             continue

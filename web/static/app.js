@@ -213,7 +213,7 @@ function newsCard(n, isNew) {
   const hits = watchSymbols.filter(s => new RegExp('\\b' + s.replace(/[.\-]/g, '\\$&') + '\\b').test(text));
   const sentiment = sentimentOf(n);
   const sentCls = { BULLISH: 'sent-bull', BEARISH: 'sent-bear', NETRAL: 'sent-neut' }[sentiment];
-  const region = n.region === 'GLOBAL' || n.region === 'ASIA' ? n.region : 'ID';
+  const region = ['ASIA', 'EROPA', 'AMERIKA', 'GLOBAL'].includes(n.region) ? n.region : 'ID';
   const url = safeUrl(n.link);
   const title = url
     ? '<a class="news-title" href="' + url + '" target="_blank" rel="noopener noreferrer">' + esc(n.title) + '</a>'
@@ -284,12 +284,14 @@ async function showSources() {
   $('source-dialog').showModal();
   try {
     const { sources } = await api('/api/sources');
-    box.innerHTML = sources.length ? sources.map(s => {
+    const legend = '<p><small>Hijau: aktif · Kuning: tidak ada berita 24 jam · Merah: gagal</small></p>';
+    box.innerHTML = sources.length ? legend + sources.map(s => {
       const fresh = !s.error && s.newest_minutes !== null && s.newest_minutes < 1440;
+      const dot = s.error ? 'dot-closed' : fresh ? 'dot-open' : 'dot-break';
       const note = s.error ? 'gagal: ' + s.error
         : s.newest_minutes === null ? 'tanpa tanggal'
         : 'terbaru ' + (s.newest_minutes < 60 ? s.newest_minutes + ' mnt' : Math.round(s.newest_minutes / 60) + ' jam') + ' lalu';
-      return '<div class="source-row"><span class="mkt-dot ' + (fresh ? 'dot-open' : 'dot-closed') + '"></span><span>' +
+      return '<div class="source-row"><span class="mkt-dot ' + dot + '"></span><span>' +
         esc(s.source) + ' <small>' + esc(s.region) + '</small></span><small>' + esc(note) + '</small></div>';
     }).join('') : 'Radar belum melakukan sapuan pertama.';
   } catch (err) {
