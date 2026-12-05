@@ -83,7 +83,7 @@ RSS_FEEDS = [
     ("Timur Tengah & Afrika", "GLOBAL",
      google_search('"Middle East" OR Africa economy markets when:1d', US_PARAMS)),
     ("Australia", "GLOBAL", google_search('Australia economy OR RBA OR ASX when:1d', US_PARAMS)),
-    ("CoinDesk", "GLOBAL", "https://www.coindesk.com/arc/outboundfeeds/rss/"),
+    ("CoinDesk", "GLOBAL", google_search("site:coindesk.com when:1d", US_PARAMS)),
     ("Cointelegraph", "GLOBAL", "https://cointelegraph.com/rss"),
 ]
 
