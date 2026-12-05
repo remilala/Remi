@@ -335,10 +335,14 @@ def save_important_news(art: dict, analysis: dict) -> bool:
         return cur.rowcount == 1
 
 
+# Terbaru menurut jam TERBIT (bukan urutan disimpan); semua published_at memakai zona WIB
+NEWEST_FIRST = "ORDER BY COALESCE(published_at, '') DESC, id DESC"
+
+
 def get_recent_news(limit=60):
     with db() as conn:
         rows = conn.execute(
-            "SELECT * FROM important_news ORDER BY id DESC LIMIT ?", (limit,)
+            f"SELECT * FROM important_news {NEWEST_FIRST} LIMIT ?", (limit,)
         ).fetchall()
     return [dict(r) for r in rows]
 
@@ -354,7 +358,7 @@ def _in_region(row_region: str, wanted: str) -> bool:
 def search_news(region="ALL", sentiment="ALL", topic="ALL", sector="ALL", q="", limit=40):
     """Cari di arsip (maks. 3000 berita terakhir). Hitungan sentimen mengabaikan filter sentimen."""
     with db() as conn:
-        rows = [dict(r) for r in conn.execute("SELECT * FROM important_news ORDER BY id DESC LIMIT 3000")]
+        rows = [dict(r) for r in conn.execute(f"SELECT * FROM important_news {NEWEST_FIRST} LIMIT 3000")]
 
     sectors = sorted({r["sector"] for r in rows[:200] if r["sector"]})
     words = q.lower().split()
