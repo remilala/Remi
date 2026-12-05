@@ -60,10 +60,14 @@ header {
 .sync { display: flex; align-items: center; gap: 7px; font-size: 10px; color: var(--muted); }
 
 /* TICKER */
-.ticker { display: grid; grid-template-columns: repeat(5, minmax(150px, 1fr)); gap: 1px; background: var(--line); border-bottom: 1px solid var(--line); overflow-x: auto; flex: none; }
+.ticker { display: grid; grid-template-columns: repeat(6, minmax(150px, 1fr)); gap: 1px; background: var(--line); border-bottom: 1px solid var(--line); overflow-x: auto; flex: none; }
 .tick { background: var(--panel); padding: 8px 14px; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
-.tick-lbl { font-size: 10px; color: var(--muted); letter-spacing: .5px; }
+.tick-lbl { white-space: nowrap; font-size: 10px; color: var(--muted); letter-spacing: .5px; }
 .tick-val { font-size: 14px; font-weight: 700; white-space: nowrap; }
+.coin { display: inline-grid; place-items: center; width: 17px; height: 17px; border-radius: 50%; margin-right: 6px; font: 800 9px var(--mono); font-style: normal; color: #1a1200; vertical-align: middle; }
+.coin-gold { background: #f5c542; }
+.coin-btc { background: #f7931a; font-size: 11px; }
+.live { margin-left: 6px; color: var(--up); font-size: 8px; font-weight: 700; }
 .tick-pct { font-size: 11px; font-weight: 500; margin-left: 6px; }
 
 /* LAYOUT */

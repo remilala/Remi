@@ -27,6 +27,7 @@ OVERVIEW_TICKERS = {
     "sp500": "^GSPC",   # indeks S&P 500 asli (ES=F adalah kontrak futures)
     "nasdaq": "^IXIC",
     "gold": "GC=F",
+    "btc": "BTC-USD",   # cadangan; harga live BTC diambil browser dari Coinbase
 }
 
 

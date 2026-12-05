@@ -150,7 +150,7 @@ async def api_remove_watch(req: WatchlistReq):
 def _market_context() -> str:
     data = get_market_overview()
     labels = {"ihsg": "IHSG", "usdidr": "USD/IDR", "sp500": "S&P 500",
-              "nasdaq": "Nasdaq", "gold": "Emas COMEX (USD)"}
+              "nasdaq": "Nasdaq", "gold": "Emas COMEX (USD)", "btc": "Bitcoin (USD)"}
     return "\n".join(
         f"- {label}: {data[key]['price']:,.2f} ({data[key]['pct']:+}%, data {data[key]['market_date']})"
         for key, label in labels.items() if key in data
