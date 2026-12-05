@@ -186,7 +186,8 @@ async def background_news_radar():
         except Exception as e:
             print(f"[Radar Loop Error] {type(e).__name__}: {e}")
 
-        await asyncio.sleep(60)
+        # Jeda diatur lewat env RADAR_INTERVAL (detik); makin pendek makin boros kuota AI
+        await asyncio.sleep(max(60, int(os.getenv("RADAR_INTERVAL", "120"))))
 
 
 async def run_discord():

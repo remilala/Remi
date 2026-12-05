@@ -3,6 +3,7 @@ import re
 import html
 import calendar
 import sqlite3
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from urllib.parse import quote_plus
@@ -31,19 +32,55 @@ def google_search(query: str, params: str = ID_PARAMS) -> str:
     return f"{GOOGLE_NEWS}/search?q={quote_plus(query)}&{params}"
 
 
+ANTARA = "https://www.antaranews.com/rss"
+
 RSS_FEEDS = [
     # INDONESIA (ID)
     ("CNBC Market", "ID", "https://www.cnbcindonesia.com/market/rss"),
     ("CNBC News", "ID", "https://www.cnbcindonesia.com/news/rss"),
+    ("Antara Ekonomi", "ID", f"{ANTARA}/ekonomi.xml"),
+    ("Antara Bursa", "ID", f"{ANTARA}/ekonomi-bursa.xml"),
+    ("Antara Finansial", "ID", f"{ANTARA}/ekonomi-finansial.xml"),
+    ("Antara Bisnis", "ID", f"{ANTARA}/ekonomi-bisnis.xml"),
     ("Detik Finance", "ID", google_search("site:detik.com ekonomi OR saham OR rupiah when:1d")),
     ("Kontan", "ID", google_search("site:kontan.co.id saham OR ekonomi when:1d")),
     ("Bisnis ID", "ID", f"{GOOGLE_NEWS}/headlines/section/topic/BUSINESS?{ID_PARAMS}"),
+    ("Regulator RI", "ID", google_search('"Bank Indonesia" OR OJK OR "suku bunga" when:1d')),
+    ("Emiten", "ID", google_search("emiten OR IPO OR dividen BEI when:1d")),
+    ("Komoditas RI", "ID", google_search('"batu bara" OR nikel OR CPO harga when:1d')),
+    # ASIA
+    ("CNBC Asia", "ASIA", "https://www.cnbc.com/id/19832390/device/rss/rss.html"),
+    ("CNA", "ASIA", google_search("site:channelnewsasia.com business OR markets when:1d", US_PARAMS)),
+    ("Pasar Asia", "ASIA", google_search('"Asian markets" OR Nikkei OR "Hang Seng" when:1d', US_PARAMS)),
+    ("China", "ASIA", google_search('China economy OR yuan OR PBOC when:1d', US_PARAMS)),
+    ("Jepang & Korea", "ASIA", google_search('"Bank of Japan" OR yen OR KOSPI when:1d', US_PARAMS)),
+    ("India", "ASIA", google_search('India economy OR Sensex OR RBI when:1d', US_PARAMS)),
+    ("ASEAN", "ASIA", google_search('Singapore OR Malaysia OR Thailand OR Vietnam economy stocks when:1d', US_PARAMS)),
     # GLOBAL / WALL STREET
     ("CNBC US Finance", "GLOBAL",
      "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=10000664"),
     ("MarketWatch", "GLOBAL", "https://feeds.content.dowjones.io/public/rss/mw_topstories"),
     ("Global Markets", "GLOBAL", f"{GOOGLE_NEWS}/headlines/section/topic/BUSINESS?{US_PARAMS}"),
 ]
+
+# Porsi per putaran: Indonesia diutamakan, lalu Asia, lalu Global
+REGION_ORDER = ["ID", "ASIA", "ID", "GLOBAL", "ASIA", "ID"]
+SOURCE_STATUS = {}   # diisi radar, ditampilkan di web
+
+TOPICS = {
+    "saham": ["saham", "ihsg", "bursa", "emiten", "ipo", "dividen", "stock", "stocks", "shares",
+              "wall street", "nasdaq", "nikkei", "hang seng", "kospi", "sensex"],
+    "bank_sentral": ["bank indonesia", "bi rate", "suku bunga", "the fed", "federal reserve", "ecb",
+                     "boj", "pboc", "rbi", "bank sentral", "interest rate", "central bank"],
+    "komoditas": ["emas", "minyak", "batu bara", "batubara", "nikel", "cpo", "sawit", "tembaga",
+                  "komoditas", "gold", "oil"],
+    "mata_uang": ["rupiah", "dolar", "yen", "yuan", "rupee", "won", "kurs", "valas", "mata uang"],
+    "kripto": ["bitcoin", "btc", "kripto", "crypto", "ethereum"],
+}
+TOPIC_PATTERNS = {
+    key: re.compile(r"(?<!\w)(" + "|".join(map(re.escape, words)) + r")(?!\w)", re.I)
+    for key, words in TOPICS.items()
+}
 
 SPAM_KEYWORDS = [
     "zodiak", "ramalan bintang", "sinopsis", "artis", "seleb", "selebriti", "selebgram",
@@ -129,19 +166,42 @@ def _download_feed(url: str):
     return feedparser.parse(resp.content)
 
 
+def _title_words(title: str) -> frozenset:
+    title = re.sub(r"\s+[-|]\s+[^-|]{2,40}$", "", title)   # buang " - Nama Media"
+    return frozenset(re.findall(r"\w+", title.lower()))
+
+
+def _is_similar(words: frozenset, others: list) -> bool:
+    return any(len(words & o) / len(words | o) >= 0.75 for o in others if words | o)
+
+
+def _read_source(feed_info):
+    source, region, url = feed_info
+    try:
+        entries = _download_feed(url).entries[:15]
+        error = "" if entries else "feed kosong"
+    except Exception as e:
+        print(f"[RSS Error {source}] {e}")
+        entries, error = [], type(e).__name__
+    dates = [d for d in map(_entry_datetime, entries) if d]
+    newest = min(((datetime.now(timezone.utc) - d).total_seconds() / 60 for d in dates), default=None)
+    SOURCE_STATUS[source] = {
+        "source": source, "region": region, "items": len(entries), "error": error,
+        "newest_minutes": None if newest is None else max(0, round(newest)),
+    }
+    return source, region, entries
+
+
 def fetch_fresh_articles(max_age_minutes=30, max_items=20):
     now_utc = datetime.now(timezone.utc)
     candidates = []
 
-    # Unduh semua feed dulu, baru sentuh database (agar DB tidak terkunci selama request)
-    for source, region, url in RSS_FEEDS:
-        try:
-            feed = _download_feed(url)
-        except Exception as e:
-            print(f"[RSS Error {source}] {e}")
-            continue
+    # Unduh semua feed bersamaan dulu, baru sentuh database (agar DB tidak terkunci)
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        downloaded = list(pool.map(_read_source, RSS_FEEDS))
 
-        for entry in feed.entries[:15]:
+    for source, region, entries in downloaded:
+        for entry in entries:
             link = entry.get("link", "").strip()
             title = clean_html(entry.get("title", ""))
             if not link.startswith(("http://", "https://")) or not title:
@@ -170,18 +230,24 @@ def fetch_fresh_articles(max_age_minutes=30, max_items=20):
             })
 
     candidates.sort(key=lambda a: a["age_minutes"])
-    fresh, used = [], set()
+    queues = {"ID": [], "ASIA": [], "GLOBAL": []}
     with db() as conn:
+        known = [_title_words(r["title"]) for r in conn.execute(
+            "SELECT title FROM important_news ORDER BY id DESC LIMIT 200")]
         for art in candidates:
-            keys = {art["link"], art["title"].lower()}
-            if keys & used:
-                continue
             if conn.execute("SELECT 1 FROM seen_links WHERE link = ?", (art["link"],)).fetchone():
                 continue
-            used |= keys
-            fresh.append(art)
-            if len(fresh) >= max_items:
-                break
+            words = _title_words(art["title"])
+            if _is_similar(words, known):   # berita kembar: tidak perlu dikirim ke AI
+                continue
+            known.append(words)
+            queues[art["region"]].append(art)
+
+    fresh = []
+    while len(fresh) < max_items and any(queues.values()):
+        for region in REGION_ORDER:
+            if queues[region] and len(fresh) < max_items:
+                fresh.append(queues[region].pop(0))
     return fresh
 
 
@@ -231,6 +297,35 @@ def get_recent_news(limit=60):
             "SELECT * FROM important_news ORDER BY id DESC LIMIT ?", (limit,)
         ).fetchall()
     return [dict(r) for r in rows]
+
+
+def search_news(region="ALL", sentiment="ALL", topic="ALL", sector="ALL", q="", limit=40):
+    """Cari di arsip (maks. 3000 berita terakhir). Hitungan sentimen mengabaikan filter sentimen."""
+    with db() as conn:
+        rows = [dict(r) for r in conn.execute("SELECT * FROM important_news ORDER BY id DESC LIMIT 3000")]
+
+    sectors = sorted({r["sector"] for r in rows[:200] if r["sector"]})
+    words = q.lower().split()
+    pattern = TOPIC_PATTERNS.get(topic)
+    counts = {"BULLISH": 0, "NETRAL": 0, "BEARISH": 0}
+    matches = []
+    for row in rows:
+        text = f"{row['title']} {row['summary_points']} {row['sector']}"
+        if region != "ALL" and (row["region"] or "ID") != region:
+            continue
+        if sector != "ALL" and row["sector"] != sector:
+            continue
+        if pattern and not pattern.search(text):
+            continue
+        haystack = f"{text} {row['source']}".lower()
+        if not all(word in haystack for word in words):
+            continue
+        mood = (row["sentiment"] or "").upper()
+        mood = mood if mood in counts else "NETRAL"
+        counts[mood] += 1
+        if sentiment in ("ALL", mood):
+            matches.append(row)
+    return {"items": matches[:limit], "total": len(matches), "counts": counts, "sectors": sectors}
 
 
 def get_watchlist():

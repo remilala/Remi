@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field
 
 from market import (get_market_overview, get_watchlist_quotes, get_stock_detail,
                     normalize_symbol)
-from radar import (init_db, get_recent_news, get_watchlist, add_watchlist,
+from radar import (init_db, get_recent_news, search_news, SOURCE_STATUS, get_watchlist, add_watchlist,
                    remove_watchlist, fetch_stock_news)
 from brain import chat_with_remi, analyze_stock_briefing
 
@@ -93,15 +93,24 @@ async def serve_dashboard():
 
 @app.get("/api/dashboard")
 async def dashboard_data():
-    news, symbols = await asyncio.gather(
-        asyncio.to_thread(get_recent_news, 60),
-        asyncio.to_thread(get_watchlist),
-    )
+    symbols = await asyncio.to_thread(get_watchlist)
     quotes, market = await asyncio.gather(
         asyncio.to_thread(get_watchlist_quotes, symbols),
         asyncio.to_thread(get_market_overview),
     )
-    return {"market": market, "watchlist": quotes, "news": news, "locked": bool(PASSWORD)}
+    return {"market": market, "watchlist": quotes, "locked": bool(PASSWORD)}
+
+
+@app.get("/api/news")
+async def news_data(region: str = "ALL", sentiment: str = "ALL", topic: str = "ALL",
+                    sector: str = "ALL", q: str = "", limit: int = 40):
+    return await asyncio.to_thread(
+        search_news, region, sentiment, topic, sector, q[:100], max(1, min(limit, 400)))
+
+
+@app.get("/api/sources")
+async def source_status():
+    return {"sources": list(SOURCE_STATUS.values())}
 
 
 @app.post("/api/unlock")

@@ -8,6 +8,12 @@ let lastNewsHtml = '';
 let sectorKey = '';
 let loading = false;
 const filters = { region: 'ALL', sentiment: 'ALL' };
+const PAGE = 40;
+let newsLimit = PAGE;
+let newsTotal = 0;
+let newsCounts = { BULLISH: 0, NETRAL: 0, BEARISH: 0 };
+let newsSectors = [];
+let newsRequest = 0;     // abaikan jawaban lama jika filter sudah berganti
 let locked = true;       // diperbarui dari server
 let password = null;     // hanya di memori: tidak pernah disimpan di perangkat
 
@@ -184,16 +190,15 @@ function relativeTime(n) {
 }
 
 function updateSummary() {
-  const count = { BULLISH: 0, NETRAL: 0, BEARISH: 0 };
-  allNews.forEach(n => count[sentimentOf(n)]++);
-  const total = allNews.length || 1;
+  const count = newsCounts;
+  const total = count.BULLISH + count.NETRAL + count.BEARISH || 1;
   [['bull', 'BULLISH'], ['neut', 'NETRAL'], ['bear', 'BEARISH']].forEach(([id, key]) => {
     $('m-' + id).style.width = (count[key] / total * 100) + '%';
     $('n-' + id).textContent = count[key];
   });
 
   // Dropdown hanya dibangun ulang jika daftar sektor berubah (agar tidak menutup sendiri)
-  const sectors = [...new Set(allNews.map(n => n.sector).filter(Boolean))].sort();
+  const sectors = newsSectors;
   if (sectors.join('|') === sectorKey) return;
   sectorKey = sectors.join('|');
   const select = $('sector-filter');
@@ -203,22 +208,12 @@ function updateSummary() {
   if (sectors.includes(previous)) select.value = previous;
 }
 
-function filteredNews() {
-  const query = $('news-search').value.toLowerCase().trim();
-  const sector = $('sector-filter').value;
-  return allNews.filter(n =>
-    (filters.region === 'ALL' || (n.region || 'ID') === filters.region) &&
-    (filters.sentiment === 'ALL' || sentimentOf(n) === filters.sentiment) &&
-    (sector === 'ALL' || n.sector === sector) &&
-    (!query || ((n.title || '') + ' ' + (n.summary_points || '')).toLowerCase().includes(query)));
-}
-
 function newsCard(n, isNew) {
   const text = ((n.title || '') + ' ' + (n.summary_points || '')).toUpperCase();
   const hits = watchSymbols.filter(s => new RegExp('\\b' + s.replace(/[.\-]/g, '\\$&') + '\\b').test(text));
   const sentiment = sentimentOf(n);
   const sentCls = { BULLISH: 'sent-bull', BEARISH: 'sent-bear', NETRAL: 'sent-neut' }[sentiment];
-  const region = n.region === 'GLOBAL' ? 'GLOBAL' : 'ID';
+  const region = n.region === 'GLOBAL' || n.region === 'ASIA' ? n.region : 'ID';
   const url = safeUrl(n.link);
   const title = url
     ? '<a class="news-title" href="' + url + '" target="_blank" rel="noopener noreferrer">' + esc(n.title) + '</a>'
@@ -229,7 +224,7 @@ function newsCard(n, isNew) {
 
   return '<article class="news-card' + (hits.length ? ' wl-hit' : '') + (isNew ? ' is-new' : '') + '">' +
     '<div class="news-meta mono">' +
-      '<span><span class="region' + (region === 'GLOBAL' ? ' global' : '') + '">' + region + '</span>' +
+      '<span><span class="region ' + region.toLowerCase() + '">' + region + '</span>' +
         '<strong>' + esc(n.source) + '</strong> • ' + esc(n.published_wib) + (age ? ' (' + age + ')' : '') + '</span>' +
       '<span class="sent-badge ' + sentCls + '">' + sentiment + '</span>' +
     '</div>' + title +
@@ -242,14 +237,64 @@ function newsCard(n, isNew) {
 }
 
 function renderNews(previousNewest = null) {
-  const list = filteredNews();
-  $('news-count').textContent = list.length ? '· ' + list.length : '';
-  const html = list.length
-    ? list.map(n => newsCard(n, previousNewest !== null && n.id > previousNewest)).join('')
+  $('news-count').textContent = newsTotal ? '· ' + newsTotal : '';
+  let html = allNews.length
+    ? allNews.map(n => newsCard(n, previousNewest !== null && n.id > previousNewest)).join('')
     : '<div class="empty mono">Belum ada berita untuk filter ini.</div>';
+  if (newsTotal > allNews.length && newsLimit < 400) {
+    html += '<button class="more mono" data-more="1">MUAT LEBIH BANYAK</button>';
+  }
   if (html === lastNewsHtml) return;  // hindari kedip & posisi scroll berubah
   lastNewsHtml = html;
   $('news-container').innerHTML = html;
+}
+
+async function loadNews() {
+  const ticket = ++newsRequest;
+  const params = new URLSearchParams({
+    ...filters, sector: $('sector-filter').value, topic: $('topic-filter').value,
+    q: $('news-search').value.trim(), limit: newsLimit
+  });
+  try {
+    const data = await api('/api/news?' + params);
+    if (ticket !== newsRequest) return;
+    const previous = newestId;
+    allNews = data.items;
+    newsTotal = data.total;
+    newsCounts = data.counts;
+    newsSectors = data.sectors;
+    newestId = allNews.reduce((max, n) => Math.max(max, n.id), previous || 0);
+    updateSummary();
+    renderNews(previous);
+  } catch (err) {
+    console.error('News error:', err);
+  }
+}
+
+function resetNews() {
+  newsLimit = PAGE;
+  newestId = null;
+  $('news-container').scrollTop = 0;
+  loadNews();
+}
+
+async function showSources() {
+  const box = $('source-list');
+  box.textContent = 'Memuat...';
+  $('source-dialog').showModal();
+  try {
+    const { sources } = await api('/api/sources');
+    box.innerHTML = sources.length ? sources.map(s => {
+      const fresh = !s.error && s.newest_minutes !== null && s.newest_minutes < 1440;
+      const note = s.error ? 'gagal: ' + s.error
+        : s.newest_minutes === null ? 'tanpa tanggal'
+        : 'terbaru ' + (s.newest_minutes < 60 ? s.newest_minutes + ' mnt' : Math.round(s.newest_minutes / 60) + ' jam') + ' lalu';
+      return '<div class="source-row"><span class="mkt-dot ' + (fresh ? 'dot-open' : 'dot-closed') + '"></span><span>' +
+        esc(s.source) + ' <small>' + esc(s.region) + '</small></span><small>' + esc(note) + '</small></div>';
+    }).join('') : 'Radar belum melakukan sapuan pertama.';
+  } catch (err) {
+    box.textContent = 'Gagal: ' + err.message;
+  }
 }
 
 /* ---------- Sinkronisasi ---------- */
@@ -261,11 +306,7 @@ async function loadDashboard() {
     locked = data.locked !== false;
     renderTicker(data.market || {});
     renderWatchlist(data.watchlist || []);
-    const previous = newestId;
-    allNews = data.news || [];
-    newestId = allNews.reduce((max, n) => Math.max(max, n.id), previous || 0);
-    updateSummary();
-    renderNews(previous);
+    await loadNews();
     $('sync-dot').className = 'mkt-dot dot-open';
     $('last-sync').textContent = 'SYNC ' + (data.market?.updated_at || '');
   } catch (err) {
@@ -383,14 +424,16 @@ function inspectStock(symbol) {
 document.addEventListener('click', async (event) => {
   const el = event.target.closest('button');
   if (!el) return;
-  const { tab, value, stock, remove, analyze, ask } = el.dataset;
+  const { tab, value, stock, remove, analyze, ask, more, sources } = el.dataset;
 
   if (tab) switchTab(tab);
+  else if (more) { newsLimit += PAGE; loadNews(); }
+  else if (sources) showSources();
   else if (value) {
     const group = el.closest('[data-filter]');
     filters[group.dataset.filter] = value;
     group.querySelectorAll('.f-btn').forEach(b => b.classList.toggle('active', b === el));
-    renderNews();
+    resetNews();
   } else if (stock) inspectStock(stock);
   else if (remove) {
     try {
@@ -434,8 +477,13 @@ $('watch-form').addEventListener('submit', async (event) => {
   }
 });
 
-$('news-search').addEventListener('input', () => renderNews());
-$('sector-filter').addEventListener('change', () => renderNews());
+let searchTimer;
+$('news-search').addEventListener('input', () => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(resetNews, 400);
+});
+$('sector-filter').addEventListener('change', resetNews);
+$('topic-filter').addEventListener('change', resetNews);
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) lockAnalyst();
   else loadDashboard();
