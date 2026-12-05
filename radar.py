@@ -38,7 +38,7 @@ RSS_FEEDS = [
     # INDONESIA (ID)
     ("CNBC Market", "ID", "https://www.cnbcindonesia.com/market/rss"),
     ("CNBC News", "ID", "https://www.cnbcindonesia.com/news/rss"),
-    ("Antara Ekonomi", "ID", f"{ANTARA}/ekonomi.xml"),
+    ("Antara Ekonomi", "ID", google_search("site:antaranews.com ekonomi when:1d")),
     ("Antara Bursa", "ID", f"{ANTARA}/ekonomi-bursa.xml"),
     ("Antara Finansial", "ID", f"{ANTARA}/ekonomi-finansial.xml"),
     ("Antara Bisnis", "ID", f"{ANTARA}/ekonomi-bisnis.xml"),
