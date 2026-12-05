@@ -41,6 +41,7 @@ MARKET_KEYWORDS = [
     "ojk", "inflasi", "ekonomi", "investasi", "emas", "dividen", "bursa",
     "bei", "bank", "kredit", "apbn", "pajak", "ekspor", "impor", "migas",
     "fed", "wall street", "nasdaq", "dow", "s&p", "inflation", "oil", "gold",
+    "stocks", "shares", "economy", "central bank", "tariff", "nikkei", "yuan", "yen",
 ]
 # Kata utuh saja: "bei" tidak boleh cocok dengan "Beijing", "dow" dengan "down"
 MARKET_PATTERN = re.compile(r"(?<!\w)(" + "|".join(map(re.escape, MARKET_KEYWORDS)) + r")(?!\w)", re.I)
@@ -154,7 +155,7 @@ def analyze_news_batch(articles: list) -> list:
 
     prompt = f"""
 Kamu adalah Remi, AI analis keuangan Indonesia & global yang tajam dan objektif.
-Evaluasi daftar berita berikut (ada dari Indonesia [ID] dan pasar Global/US [GLOBAL]).
+Evaluasi daftar berita berikut (Indonesia [ID], Asia [ASIA], dan pasar Global/US [GLOBAL]).
 Pilih HANYA berita yang penting bagi pasar modal/ekonomi (IHSG, Wall Street, saham, BI/The Fed,
 suku bunga, Rupiah/Dolar, komoditas emas/minyak, atau kebijakan fiskal).
 Jika berita berbahasa Inggris, terjemahkan judul & poin ke Bahasa Indonesia yang ringkas dan profesional.

@@ -118,7 +118,14 @@ button:disabled { opacity: .5; cursor: wait; }
 .sent-meter i { width: 0; transition: width .4s; }
 #m-bull { background: var(--up); } #m-neut { background: #64748b; } #m-bear { background: var(--down); }
 .search-row { display: flex; gap: 6px; }
-select { max-width: 160px; }
+select { max-width: 135px; }
+.toolbar-row { display: flex; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+.search-row { flex-wrap: wrap; }
+.search-row input { flex: 1 1 160px; }
+.more { display: block; margin: 4px auto 10px; background: var(--raised); color: var(--pink); border: 1px solid var(--line-2); border-radius: 6px; padding: 9px 18px; font-size: 11px; font-weight: 700; }
+.source-list { max-height: 50vh; overflow-y: auto; }
+.source-row { display: grid; grid-template-columns: 10px 1fr auto; align-items: center; gap: 8px; padding: 5px 0; border-bottom: 1px solid var(--line); font-size: 12px; }
+.source-row small { color: var(--muted); }
 .news-card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; margin-bottom: 10px; max-width: 860px; margin-inline: auto; transition: border-color .2s; }
 .news-card:hover { border-color: rgba(255,77,148,.7); }
 .news-card.wl-hit { border-color: rgba(255,77,148,.6); background: linear-gradient(180deg, rgba(255,77,148,.06), var(--surface)); }
@@ -127,6 +134,7 @@ select { max-width: 160px; }
 .news-meta { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 10px; margin-bottom: 8px; color: var(--muted); }
 .news-meta strong { color: var(--pink); }
 .region { padding: 1px 5px; border-radius: 3px; margin-right: 6px; background: rgba(255,255,255,.1); color: #fff; }
+.region.asia { background: rgba(56,189,248,.18); color: #38bdf8; }
 .region.global { background: rgba(255,77,148,.18); color: var(--pink); }
 .sent-badge { padding: 2px 7px; border-radius: 4px; font-weight: 700; flex: none; }
 .sent-bull { background: rgba(16,185,129,.15); color: var(--up); }
@@ -184,6 +192,7 @@ a.news-title:hover { color: var(--pink); }
 @media (max-width: 520px) {
   header { padding: 8px 12px; }
   .countdown-txt, .sync { display: none; }
-  select { max-width: 130px; }
+  select { flex: 1; max-width: none; }
+  .search-row input { flex-basis: 100%; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }

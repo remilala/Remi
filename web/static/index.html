@@ -10,7 +10,7 @@
   <link rel="manifest" href="/static/manifest.json" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700;800&display=swap" />
-  <link rel="stylesheet" href="/static/style.css?v=6" />
+  <link rel="stylesheet" href="/static/style.css?v=7" />
 </head>
 <body>
 
@@ -67,6 +67,7 @@
         <div class="filter-group" data-filter="region">
           <button class="f-btn active" data-value="ALL">SEMUA</button>
           <button class="f-btn" data-value="ID">ID</button>
+          <button class="f-btn" data-value="ASIA">ASIA</button>
           <button class="f-btn" data-value="GLOBAL">GLOBAL</button>
         </div>
       </div>
@@ -79,9 +80,18 @@
             <button class="f-btn" data-value="NETRAL">NETRAL <b id="n-neut"></b></button>
             <button class="f-btn" data-value="BEARISH">BEARISH <b id="n-bear"></b></button>
           </div>
+          <button class="f-btn" data-sources="1">SUMBER</button>
         </div>
         <div class="search-row">
-          <input id="news-search" type="search" placeholder="Cari berita / emiten..." aria-label="Cari berita" />
+          <input id="news-search" type="search" placeholder="Cari di semua berita..." aria-label="Cari berita" />
+          <select id="topic-filter" aria-label="Filter topik">
+            <option value="ALL">Semua Topik</option>
+            <option value="saham">Saham</option>
+            <option value="bank_sentral">Bank Sentral</option>
+            <option value="komoditas">Komoditas</option>
+            <option value="mata_uang">Mata Uang</option>
+            <option value="kripto">Kripto</option>
+          </select>
           <select id="sector-filter" aria-label="Filter sektor"><option value="ALL">Semua Sektor</option></select>
         </div>
       </div>
@@ -124,6 +134,14 @@
     </form>
   </dialog>
 
-  <script src="/static/app.js?v=6"></script>
+  <dialog id="source-dialog" class="lock" aria-labelledby="source-title">
+    <form method="dialog">
+      <div id="source-title" class="mono pink">STATUS SUMBER BERITA</div>
+      <div id="source-list" class="source-list"></div>
+      <div class="lock-actions"><button class="btn-pink mono">TUTUP</button></div>
+    </form>
+  </dialog>
+
+  <script src="/static/app.js?v=7"></script>
 </body>
 </html>
