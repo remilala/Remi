@@ -111,17 +111,39 @@ function updateClocks() {
 }
 
 /* ---------- Ticker & watchlist ---------- */
+let lastMarket = {};
+let btcLive = null;      // { price, pct, at } dari Coinbase
+
 function renderTicker(market) {
+  lastMarket = market;
   const items = [['ihsg', 'IHSG', ''], ['usdidr', 'USD/IDR', 'Rp '], ['sp500', 'S&P 500', ''],
-                 ['nasdaq', 'NASDAQ', ''], ['gold', 'EMAS', '$']];
-  $('ticker').innerHTML = items.map(([key, label, prefix]) => {
-    const d = market[key];
+                 ['nasdaq', 'NASDAQ', ''], ['gold', 'XAU', '$', 'Au', 'Emas berjangka COMEX (GC=F), bukan harga spot'],
+                 ['btc', 'BTC', '$', '₿', 'Bitcoin (USD)']];
+  $('ticker').innerHTML = items.map(([key, label, prefix, icon, hint]) => {
+    const live = key === 'btc' && btcLive && Date.now() - btcLive.at < 30000;
+    const d = live ? btcLive : market[key];
     const value = d
       ? prefix + num(d.price, key === 'usdidr' ? 0 : 2) +
-        '<span class="tick-pct ' + (d.pct >= 0 ? 'up-txt' : 'down-txt') + '">' + signed(d.pct) + '</span>'
+        '<span class="tick-pct ' + (d.pct >= 0 ? 'up-txt' : 'down-txt') + '">' + signed(Math.round(d.pct * 100) / 100) + '</span>'
       : '—';
-    return '<div class="tick"><span class="tick-lbl">' + esc(label) + '</span><span class="tick-val">' + value + '</span></div>';
+    const badge = icon ? '<i class="coin coin-' + key + '" aria-hidden="true">' + icon + '</i>' : '';
+    return '<div class="tick"' + (hint ? ' title="' + esc(hint) + '"' : '') + '><span class="tick-lbl">' + badge + esc(label) +
+      (live ? '<span class="live">LIVE</span>' : '') + '</span><span class="tick-val">' + value + '</span></div>';
   }).join('');
+}
+
+// Harga BTC realtime. Jika tersambung gagal / terblokir, ticker memakai data server (tanpa label LIVE).
+function connectBtc() {
+  const socket = new WebSocket('wss://ws-feed.exchange.coinbase.com');
+  socket.onopen = () => socket.send(JSON.stringify(
+    { type: 'subscribe', product_ids: ['BTC-USD'], channels: ['ticker'] }));
+  socket.onmessage = (event) => {
+    const msg = JSON.parse(event.data);
+    const price = Number(msg.price), open = Number(msg.open_24h);
+    if (msg.type !== 'ticker' || !price || !open) return;
+    btcLive = { price, pct: (price - open) / open * 100, at: Date.now() };  // perubahan 24 jam
+  };
+  socket.onclose = () => setTimeout(connectBtc, 5000);
 }
 
 function renderWatchlist(list) {
@@ -423,4 +445,7 @@ setInterval(updateClocks, 1000);
 updateClocks();
 renderTicker({});
 loadDashboard();
+connectBtc();
+// Digambar ulang maksimal sekali per detik agar ringan
+setInterval(() => { if (!document.hidden && btcLive) renderTicker(lastMarket); }, 1000);
 setInterval(() => { if (!document.hidden) loadDashboard(); }, REFRESH_MS);
