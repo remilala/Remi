@@ -81,7 +81,7 @@ async def publish_market_close(region: str):
         source, sector, slug = "Wall Street Close", "Wall Street & Global", "us"
 
     art = {
-        "source": source, "region": region, "title": title,
+        "source": source, "region": "ID" if region == "ID" else "AMERIKA", "title": title,
         "link": f"#{slug}-close-{today}",
         "published_wib": now_wib.strftime("%H:%M WIB"),
         "published_at": now_wib.isoformat(timespec="seconds"),

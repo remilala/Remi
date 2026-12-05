@@ -78,7 +78,7 @@ main { flex: 1; min-height: 0; display: grid; grid-template-columns: 290px minma
 .panel-sec { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); }
 .panel-sec.side { background: var(--panel); }
 .panel-sec.last { border-right: none; }
-.sec-head { background: #0b0b10; border-bottom: 1px solid var(--line); padding: 8px 14px; min-height: 40px; font-size: 11px; font-weight: 700; letter-spacing: 1px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.sec-head { flex-wrap: wrap; background: #0b0b10; border-bottom: 1px solid var(--line); padding: 8px 14px; min-height: 40px; font-size: 11px; font-weight: 700; letter-spacing: 1px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .scroll-area { flex: 1; min-height: 0; overflow-y: auto; padding: 14px; }
 .scroll-area.flush { padding: 0; }
 .empty { padding: 28px 16px; text-align: center; color: var(--muted); font-size: 12px; line-height: 1.6; }
@@ -135,6 +135,8 @@ select { max-width: 135px; }
 .news-meta strong { color: var(--pink); }
 .region { padding: 1px 5px; border-radius: 3px; margin-right: 6px; background: rgba(255,255,255,.1); color: #fff; }
 .region.asia { background: rgba(56,189,248,.18); color: #38bdf8; }
+.region.eropa { background: rgba(167,139,250,.2); color: #a78bfa; }
+.region.amerika { background: rgba(245,158,11,.18); color: #f59e0b; }
 .region.global { background: rgba(255,77,148,.18); color: var(--pink); }
 .sent-badge { padding: 2px 7px; border-radius: 4px; font-weight: 700; flex: none; }
 .sent-bull { background: rgba(16,185,129,.15); color: var(--up); }
