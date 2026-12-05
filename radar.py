@@ -3,6 +3,7 @@ import re
 import html
 import calendar
 import sqlite3
+import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -90,6 +91,7 @@ RSS_FEEDS = [
 # Porsi per putaran: Indonesia diutamakan, lalu benua lain bergiliran
 REGION_ORDER = ["ID", "ASIA", "ID", "EROPA", "AMERIKA", "ID", "ASIA", "GLOBAL"]
 REGIONS = ("ID", "ASIA", "EROPA", "AMERIKA", "GLOBAL")
+GOOGLE_DELAY = 1.0   # detik antar permintaan ke Google News
 SOURCE_STATUS = {}   # diisi radar, ditampilkan di web
 
 TOPICS = {
@@ -226,7 +228,8 @@ def _read_source(feed_info):
         error = "" if entries else "feed kosong"
     except Exception as e:
         print(f"[RSS Error {source}] {e}")
-        entries, error = [], type(e).__name__
+        code = getattr(getattr(e, "response", None), "status_code", None)
+        entries, error = [], f"HTTP {code}" if code else type(e).__name__
     dates = [d for d in map(_entry_datetime, entries) if d]
     newest = min(((datetime.now(timezone.utc) - d).total_seconds() / 60 for d in dates), default=None)
     SOURCE_STATUS[source] = {
@@ -236,13 +239,25 @@ def _read_source(feed_info):
     return source, region, entries
 
 
+def _download_all() -> list:
+    """Google News diminta satu per satu berjeda agar tidak ditolak; sumber lain bersamaan."""
+    google = [f for f in RSS_FEEDS if f[2].startswith(GOOGLE_NEWS)]
+    others = [f for f in RSS_FEEDS if f not in google]
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        results = pool.map(_read_source, others)     # langsung berjalan di latar
+        slow = []
+        for feed_info in google:
+            slow.append(_read_source(feed_info))
+            time.sleep(GOOGLE_DELAY)
+        return list(results) + slow
+
+
 def fetch_fresh_articles(max_age_minutes=30, max_items=20):
     now_utc = datetime.now(timezone.utc)
     candidates = []
 
-    # Unduh semua feed bersamaan dulu, baru sentuh database (agar DB tidak terkunci)
-    with ThreadPoolExecutor(max_workers=8) as pool:
-        downloaded = list(pool.map(_read_source, RSS_FEEDS))
+    # Unduh semua feed dulu, baru sentuh database (agar DB tidak terkunci)
+    downloaded = _download_all()
 
     for source, region, entries in downloaded:
         for entry in entries:
