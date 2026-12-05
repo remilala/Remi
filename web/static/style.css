@@ -160,6 +160,13 @@ a.news-title:hover { color: var(--pink); }
 .chat-input-row { border-top: 1px solid var(--line); border-bottom: none; padding-bottom: 6px; }
 .disclaimer { font-size: 9.5px; color: #66667a; text-align: center; padding: 0 10px calc(6px + env(safe-area-inset-bottom)); }
 
+.lock { margin: auto; width: min(340px, calc(100vw - 32px)); background: var(--surface); color: var(--text); border: 1px solid var(--pink); border-radius: 12px; padding: 20px; }
+.lock::backdrop { background: rgba(0,0,0,.75); }
+.lock form { display: flex; flex-direction: column; gap: 10px; font-size: 13px; }
+.lock input { flex: none; font-size: 16px; }
+.lock .form-error { padding: 0; }
+.lock-actions { display: flex; justify-content: flex-end; gap: 8px; }
+
 @media (max-width: 1200px) { main { grid-template-columns: 250px minmax(0, 1fr) 330px; } }
 @media (max-width: 960px) {
   .mobile-tabs { display: flex; }

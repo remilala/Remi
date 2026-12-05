@@ -8,6 +8,8 @@ let lastNewsHtml = '';
 let sectorKey = '';
 let loading = false;
 const filters = { region: 'ALL', sentiment: 'ALL' };
+let locked = true;       // diperbarui dari server
+let password = null;     // hanya di memori: tidak pernah disimpan di perangkat
 
 /* ---------- Util ---------- */
 // Semua teks dari RSS / AI / user WAJIB lewat sini (cegah XSS)
@@ -34,12 +36,20 @@ const money = (v, currency) => currency === 'USD'
 const signed = (v) => (v > 0 ? '+' : '') + num(v) + '%';
 
 async function api(url, body) {
-  const options = body
-    ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
-    : undefined;
+  const headers = {};
+  if (password !== null) headers['X-Remi-Password'] = encodeURIComponent(password);
+  const options = { headers };
+  if (body) {
+    options.method = 'POST';
+    headers['Content-Type'] = 'application/json';
+    options.body = JSON.stringify(body);
+  }
   const res = await fetch(url, options);
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'Server error (' + res.status + ')');
+  if (!res.ok) {
+    if (res.status === 401) password = null;
+    throw new Error(typeof data.detail === 'string' ? data.detail : 'Server error (' + res.status + ')');
+  }
   return data;
 }
 
@@ -226,6 +236,7 @@ async function loadDashboard() {
   loading = true;
   try {
     const data = await api('/api/dashboard');
+    locked = data.locked !== false;
     renderTicker(data.market || {});
     renderWatchlist(data.watchlist || []);
     const previous = newestId;
@@ -260,9 +271,50 @@ function addMessage(kind, label, bodyHtml) {
   return div;
 }
 
+/* ---------- Kunci analis ---------- */
+let pendingUnlock = null;
+
+function ensureUnlocked() {
+  if (!locked || password !== null) return Promise.resolve(true);
+  if (pendingUnlock) return Promise.resolve(false);
+  $('lock-input').value = '';
+  $('lock-error').textContent = '';
+  $('lock-dialog').showModal();
+  return new Promise(resolve => { pendingUnlock = resolve; });
+}
+
+function finishUnlock(ok) {
+  const resolve = pendingUnlock;
+  pendingUnlock = null;
+  $('lock-input').value = '';
+  if ($('lock-dialog').open) $('lock-dialog').close();
+  if (resolve) resolve(ok);
+}
+
+// Keluar dari web / aplikasi = terkunci lagi
+function lockAnalyst() {
+  password = null;
+  if (pendingUnlock) finishUnlock(false);
+}
+
+$('lock-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  password = $('lock-input').value;
+  try {
+    await api('/api/unlock', {});
+    finishUnlock(true);
+  } catch (err) {
+    password = null;
+    $('lock-error').textContent = err.message;
+  }
+});
+$('lock-cancel').addEventListener('click', () => finishUnlock(false));
+$('lock-dialog').addEventListener('cancel', (event) => { event.preventDefault(); finishUnlock(false); });
+window.addEventListener('pagehide', lockAnalyst);
+
 let busy = false;
 async function askRemi(userLabel, userHtml, waiting, request, render) {
-  if (busy) return false;
+  if (busy || !(await ensureUnlocked()) || busy) return false;
   busy = true;
   $('chat-send').disabled = true;
   switchTab('sec-chat');
@@ -330,11 +382,13 @@ document.addEventListener('click', async (event) => {
   } else if (ask) sendMessage(ask);
 });
 
-$('chat-form').addEventListener('submit', (event) => {
+$('chat-form').addEventListener('submit', async (event) => {
   event.preventDefault();
   const input = $('chat-input');
   const text = input.value.trim();
   if (!text || busy) return;
+  // Teks baru dikosongkan setelah terkirim, agar tidak hilang jika batal memasukkan password
+  if (!(await ensureUnlocked())) return;
   input.value = '';
   sendMessage(text);
 });
@@ -360,7 +414,10 @@ $('watch-form').addEventListener('submit', async (event) => {
 
 $('news-search').addEventListener('input', () => renderNews());
 $('sector-filter').addEventListener('change', () => renderNews());
-document.addEventListener('visibilitychange', () => { if (!document.hidden) loadDashboard(); });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) lockAnalyst();
+  else loadDashboard();
+});
 
 setInterval(updateClocks, 1000);
 updateClocks();

@@ -7,10 +7,10 @@
   <title>REMI</title>
   <link rel="icon" type="image/jpeg" href="/static/Money.jpeg" />
   <link rel="apple-touch-icon" href="/static/Money.jpeg" />
-  <link rel="manifest" href="/static/manifest.json" crossorigin="use-credentials" />
+  <link rel="manifest" href="/static/manifest.json" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700;800&display=swap" />
-  <link rel="stylesheet" href="/static/style.css?v=4" />
+  <link rel="stylesheet" href="/static/style.css?v=5" />
 </head>
 <body>
 
@@ -111,6 +111,19 @@
     </section>
   </main>
 
-  <script src="/static/app.js?v=4"></script>
+  <dialog id="lock-dialog" class="lock" aria-labelledby="lock-title">
+    <form id="lock-form">
+      <div id="lock-title" class="mono pink">ANALIS TERKUNCI</div>
+      <p>Masukkan password untuk memakai analis Remi.</p>
+      <input id="lock-input" type="password" autocomplete="off" required aria-label="Password" />
+      <div id="lock-error" class="form-error mono" role="alert"></div>
+      <div class="lock-actions">
+        <button type="button" id="lock-cancel" class="f-btn">BATAL</button>
+        <button class="btn-pink mono">BUKA</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="/static/app.js?v=5"></script>
 </body>
 </html>
