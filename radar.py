@@ -135,7 +135,26 @@ def db():
         conn.close()
 
 
+def _report_db():
+    """Catat di log lokasi database & isinya, untuk memastikan data bertahan antar deploy."""
+    path = os.path.abspath(DB_PATH)
+    volume = os.getenv("RAILWAY_VOLUME_MOUNT_PATH", "")
+    exists = os.path.isfile(path)
+    count = 0
+    if exists:
+        try:
+            with db() as conn:
+                count = conn.execute("SELECT COUNT(*) FROM important_news").fetchone()[0]
+        except sqlite3.OperationalError:
+            pass
+    print(f"[DB] DB_PATH={DB_PATH!r} -> {path} | file lama: {'ada' if exists else 'TIDAK ADA'} "
+          f"| berita tersimpan: {count} | volume: {volume or '-'}")
+    if volume and not path.startswith(volume.rstrip("/") + "/"):
+        print("[DB] PERINGATAN: database di LUAR volume, data akan hilang saat deploy!")
+
+
 def init_db():
+    _report_db()
     with db() as conn:
         conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("CREATE TABLE IF NOT EXISTS seen_links (link TEXT PRIMARY KEY)")
