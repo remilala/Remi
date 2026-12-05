@@ -284,8 +284,7 @@ async function showSources() {
   $('source-dialog').showModal();
   try {
     const { sources } = await api('/api/sources');
-    const legend = '<p><small>Hijau: aktif · Kuning: tidak ada berita 24 jam · Merah: gagal</small></p>';
-    box.innerHTML = sources.length ? legend + sources.map(s => {
+    box.innerHTML = sources.length ? sources.map(s => {
       const fresh = !s.error && s.newest_minutes !== null && s.newest_minutes < 1440;
       const dot = s.error ? 'dot-closed' : fresh ? 'dot-open' : 'dot-break';
       const note = s.error ? 'gagal: ' + s.error
