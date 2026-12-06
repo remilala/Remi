@@ -179,6 +179,11 @@ a.news-title:hover { color: var(--pink); }
 .lock form { display: flex; flex-direction: column; gap: 10px; font-size: 13px; }
 .lock input { flex: none; font-size: 16px; }
 .lock .form-error { padding: 0; }
+.lock textarea { background: var(--raised); border: 1px solid var(--line-2); border-radius: 6px; color: var(--text); padding: 8px 10px; font: 16px var(--sans); resize: vertical; min-height: 90px; }
+.lock textarea:focus { border-color: var(--pink); outline: none; }
+.lock select { max-width: none; font-size: 16px; }
+.fb-open { padding: 6px 12px; font-size: 11px; }
+.trap { position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; }
 .lock-actions { display: flex; justify-content: flex-end; gap: 8px; }
 
 @media (max-width: 1200px) { main { grid-template-columns: 250px minmax(0, 1fr) 330px; } }
