@@ -182,7 +182,7 @@ a.news-title:hover { color: var(--pink); }
 .lock textarea { background: var(--raised); border: 1px solid var(--line-2); border-radius: 6px; color: var(--text); padding: 8px 10px; font: 16px var(--sans); resize: vertical; min-height: 90px; }
 .lock textarea:focus { border-color: var(--pink); outline: none; }
 .lock select { max-width: none; font-size: 16px; }
-.fb-open { padding: 6px 12px; font-size: 11px; }
+.fb-open { padding: 5px 10px; font-size: 10px; margin-left: 6px; }
 .trap { position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; }
 .lock-actions { display: flex; justify-content: flex-end; gap: 8px; }
 
@@ -194,12 +194,21 @@ a.news-title:hover { color: var(--pink); }
   .panel-sec.mobile-active { display: flex; }
   .ticker { display: flex; }
   .tick { flex: 0 0 auto; flex-direction: column; align-items: flex-start; gap: 2px; }
-  input, select { font-size: 16px; } /* cegah auto-zoom di iPhone */
+  .brand { width: 100%; }
+  .fb-open { margin-left: auto; }
+  /* lebih ringkas; iPhone butuh 16px agar layar tidak ter-zoom saat mengetik */
+  .news-toolbar { gap: 6px; padding: 8px 12px; }
+  .news-toolbar input, .news-toolbar select { font-size: 13px; padding: 6px 9px; }
+  .input-row input, .chat-input-row input { font-size: 14px; padding: 7px 10px; }
+}
+@supports (-webkit-touch-callout: none) {
+  input, select, textarea { font-size: 16px !important; }
 }
 @media (max-width: 520px) {
   header { padding: 8px 12px; }
   .countdown-txt, .sync { display: none; }
   select { flex: 1; max-width: none; }
+  .search-row { gap: 5px; }
   .search-row input { flex-basis: 100%; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
