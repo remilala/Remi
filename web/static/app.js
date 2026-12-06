@@ -372,6 +372,28 @@ $('lock-form').addEventListener('submit', async (event) => {
     $('lock-error').textContent = err.message;
   }
 });
+$('fb-cancel').addEventListener('click', () => $('fb-dialog').close());
+$('fb-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const status = $('fb-status'), send = $('fb-send');
+  send.disabled = true;
+  status.style.color = '';
+  status.textContent = '';
+  try {
+    await api('/api/feedback', {
+      kind: $('fb-kind').value, message: $('fb-message').value.trim(),
+      contact: $('fb-contact').value.trim(), website: $('fb-website').value
+    });
+    $('fb-message').value = '';
+    status.style.color = 'var(--up)';
+    status.textContent = 'Terkirim, terima kasih! 🙏';
+    setTimeout(() => { if ($('fb-dialog').open) $('fb-dialog').close(); }, 1500);
+  } catch (err) {
+    status.textContent = err.message;
+  } finally {
+    send.disabled = false;
+  }
+});
 $('lock-cancel').addEventListener('click', () => finishUnlock(false));
 $('lock-dialog').addEventListener('cancel', (event) => { event.preventDefault(); finishUnlock(false); });
 window.addEventListener('pagehide', lockAnalyst);
@@ -425,11 +447,12 @@ function inspectStock(symbol) {
 document.addEventListener('click', async (event) => {
   const el = event.target.closest('button');
   if (!el) return;
-  const { tab, value, stock, remove, analyze, ask, more, sources } = el.dataset;
+  const { tab, value, stock, remove, analyze, ask, more, sources, feedback } = el.dataset;
 
   if (tab) switchTab(tab);
   else if (more) { newsLimit += PAGE; loadNews(); }
   else if (sources) showSources();
+  else if (feedback) { $('fb-status').textContent = ''; $('fb-status').style.color = ''; $('fb-dialog').showModal(); }
   else if (value) {
     const group = el.closest('[data-filter]');
     filters[group.dataset.filter] = value;

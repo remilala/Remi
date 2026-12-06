@@ -10,7 +10,7 @@
   <link rel="manifest" href="/static/manifest.json" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700;800&display=swap" />
-  <link rel="stylesheet" href="/static/style.css?v=8" />
+  <link rel="stylesheet" href="/static/style.css?v=9" />
 </head>
 <body>
 
@@ -38,6 +38,7 @@
       </div>
     </div>
     <div class="sync mono"><span id="sync-dot" class="mkt-dot"></span><span id="last-sync">Menyambung...</span></div>
+    <button class="f-btn fb-open mono" data-feedback="1">💬 MASUKAN</button>
   </header>
 
   <div id="ticker" class="ticker mono" aria-label="Ringkasan pasar"></div>
@@ -136,6 +137,26 @@
     </form>
   </dialog>
 
+  <dialog id="fb-dialog" class="lock" aria-labelledby="fb-title">
+    <form id="fb-form">
+      <div id="fb-title" class="mono pink">KOTAK MASUKAN</div>
+      <p>Ada saran, bug, atau berita yang kurang pas? Tulis di sini, langsung sampai ke pembuat REMI.</p>
+      <select id="fb-kind" aria-label="Jenis masukan">
+        <option value="saran">Saran fitur</option>
+        <option value="bug">Ada yang error</option>
+        <option value="lainnya">Lainnya</option>
+      </select>
+      <textarea id="fb-message" rows="5" minlength="5" maxlength="1000" required placeholder="Tulis masukanmu..." aria-label="Masukan"></textarea>
+      <input id="fb-contact" type="text" maxlength="100" placeholder="Kontak (opsional, mis. @instagram)" autocomplete="off" aria-label="Kontak" />
+      <input id="fb-website" type="text" tabindex="-1" autocomplete="off" class="trap" aria-hidden="true" />
+      <div id="fb-status" class="form-error mono" role="alert"></div>
+      <div class="lock-actions">
+        <button type="button" id="fb-cancel" class="f-btn">BATAL</button>
+        <button id="fb-send" class="btn-pink mono">KIRIM</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="source-dialog" class="lock" aria-labelledby="source-title">
     <form method="dialog">
       <div id="source-title" class="mono pink">STATUS SUMBER BERITA</div>
@@ -144,6 +165,6 @@
     </form>
   </dialog>
 
-  <script src="/static/app.js?v=9"></script>
+  <script src="/static/app.js?v=10"></script>
 </body>
 </html>

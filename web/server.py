@@ -11,7 +11,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -20,6 +20,7 @@ from market import (get_market_overview, get_watchlist_quotes, get_stock_detail,
 from radar import (init_db, get_recent_news, search_news, SOURCE_STATUS, get_watchlist, add_watchlist,
                    remove_watchlist, fetch_stock_news)
 from brain import chat_with_remi, analyze_stock_briefing
+from feedback import save_feedback, list_feedback, to_markdown, KINDS
 
 # Hanya folder static yang dipublikasikan (sebelumnya server.py ikut bisa diunduh)
 STATIC_DIR = Path(__file__).parent / "static"
@@ -30,6 +31,8 @@ MAX_WRONG_PASSWORD = 5            # per pengguna, per 5 menit
 ON_RAILWAY = any(key.startswith("RAILWAY_") for key in os.environ)
 _hits = defaultdict(deque)
 _wrong = defaultdict(deque)
+_fb_hits = defaultdict(deque)
+FEEDBACK_LIMIT = 3                # per pengguna, per 10 menit
 
 
 @asynccontextmanager
@@ -82,6 +85,13 @@ class ChatReq(BaseModel):
     message: str = Field(min_length=1, max_length=1000)
 
 
+class FeedbackReq(BaseModel):
+    kind: str = Field(default="saran", max_length=20)
+    message: str = Field(min_length=5, max_length=1000)
+    contact: str = Field(default="", max_length=100)
+    website: str = Field(default="", max_length=200)   # kolom jebakan untuk bot; manusia tidak melihatnya
+
+
 class WatchlistReq(BaseModel):
     symbol: str = Field(min_length=1, max_length=12)
 
@@ -111,6 +121,30 @@ async def news_data(region: str = "ALL", sentiment: str = "ALL", topic: str = "A
 @app.get("/api/sources")
 async def source_status():
     return {"sources": list(SOURCE_STATUS.values())}
+
+
+@app.post("/api/feedback")
+async def api_feedback(req: FeedbackReq, request: Request):
+    if req.website:                       # bot: pura-pura berhasil
+        return {"status": "ok"}
+    queue = _recent(_fb_hits[client_ip(request)], 600)
+    if len(queue) >= FEEDBACK_LIMIT:
+        raise HTTPException(429, "Masukan terkirim terlalu sering, coba lagi sebentar lagi.")
+    queue.append(time.monotonic())
+    await asyncio.to_thread(save_feedback, req.kind, req.message, req.contact)
+    return {"status": "ok"}
+
+
+@app.get("/api/feedback")
+async def read_feedback(request: Request, format: str = "json"):
+    """Hanya pemilik: wajib REMI_PASSWORD terpasang dan dikirim lewat header X-Remi-Password."""
+    if not PASSWORD:
+        raise HTTPException(403, "Atur REMI_PASSWORD dulu untuk membaca masukan.")
+    require_password(request)
+    rows = await asyncio.to_thread(list_feedback)
+    if format == "md":
+        return PlainTextResponse(to_markdown(rows))
+    return {"items": rows}
 
 
 @app.post("/api/unlock")
